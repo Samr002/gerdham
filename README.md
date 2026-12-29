@@ -1,3 +1,5 @@
+![Gerdham](banner.png)
+
 # Gerdham for Windows
 
 Download the Windows app from the [latest release](https://github.com/Samr002/gerdham/releases/latest).

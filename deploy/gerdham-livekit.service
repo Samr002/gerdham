@@ -1,0 +1,20 @@
+[Unit]
+Description=Gerdham LiveKit SFU
+After=network.target gerdham-nat.service
+Requires=gerdham-nat.service
+
+[Service]
+User=gerdham
+EnvironmentFile=/etc/gerdham/livekit.env
+ExecStart=/opt/gerdham/bin/livekit-server --config /etc/gerdham/livekit.yaml
+Restart=on-failure
+RestartSec=3
+MemoryMax=400M
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

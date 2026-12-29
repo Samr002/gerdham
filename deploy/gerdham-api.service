@@ -1,0 +1,20 @@
+[Unit]
+Description=Gerdham API
+After=network.target gerdham-livekit.service
+
+[Service]
+User=gerdham
+EnvironmentFile=/etc/gerdham/gerdham.env
+ExecStart=/opt/gerdham/bin/gerdham-server
+Restart=on-failure
+RestartSec=3
+MemoryMax=250M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/gerdham
+WorkingDirectory=/var/lib/gerdham
+
+[Install]
+WantedBy=multi-user.target

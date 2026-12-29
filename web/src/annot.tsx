@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { TrackPublication } from "livekit-client";
+import { useI18n } from "./i18n";
+import { I } from "./icons";
+
+export type Stroke = { id: string; u: number; color: string; width: number; pts: [number, number][] };
+export type Note = { id: string; u: number; x: number; y: number; text: string };
+
+export type Annot = {
+  me: number; host: boolean; drawers: number[]; strokes: Stroke[]; notes: Note[];
+  canDraw: boolean;
+  send: (m: unknown) => void;
+  logMine: (kind: "stroke" | "note", id: string) => void; undo: () => void; redo: () => void; clearMine: () => void; canUndo: boolean; canRedo: boolean;
+  apply: (m: any) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
+};
+
+const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export function useAnnotations(slug: string, enabled: boolean, rec?: string): Annot {
+  const ws = useRef<WebSocket | null>(null);
+  const [me, setMe] = useState(0); const [host, setHost] = useState(false);
+  const [drawers, setDrawers] = useState<number[]>([]);
+  const [strokes, setStrokes] = useState<Stroke[]>([]); const [notes, setNotes] = useState<Note[]>([]);
+
+  const apply = useCallback((m: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    switch (m.t) {
+      case "stroke": setStrokes((cur) => {
+        const i = cur.findIndex((x) => x.id === m.id);
+        if (i < 0) return [...cur, { id: m.id, u: m.u, color: m.color, width: m.width, pts: m.pts }];
+        if (!m.pts.length) return cur;
+        const c = cur.slice(); c[i] = { ...c[i], pts: [...c[i].pts, ...m.pts] }; return c;
+      }); break;
+      case "note": setNotes((cur) => [...cur.filter((n) => n.id !== m.note.id), m.note]); break;
+      case "note_del": setNotes((cur) => cur.filter((n) => n.id !== m.id)); break;
+      case "clear": setStrokes([]); setNotes([]); break;
+      case "stroke_del": setStrokes((cur) => cur.filter((x) => x.id !== m.id)); break;
+      case "clear_user": setStrokes((cur) => cur.filter((x) => x.u !== m.u)); setNotes((cur) => cur.filter((n) => n.u !== m.u)); break;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let closed = false; let retry = 0;
+    const open = () => {
+      const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/meetings/${encodeURIComponent(slug)}/ws${rec ? `?rec=${encodeURIComponent(rec)}` : ""}`);
+      ws.current = s;
+      s.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        switch (m.t) {
+          case "snapshot": setMe(m.you); setHost(m.host); setDrawers(m.drawers); setStrokes(m.strokes); setNotes(m.notes); retry = 0; break;
+          case "stroke": case "note": case "note_del": case "clear": case "stroke_del": case "clear_user": apply(m); break;
+          case "perm": setDrawers(m.drawers); break;
+        }
+      };
+      s.onclose = () => { if (!closed && retry < 5) setTimeout(open, 1000 * ++retry); };
+    };
+    open();
+    return () => { closed = true; ws.current?.close(); };
+  }, [slug, enabled, apply, rec]);
+
+  const send = useCallback((m: unknown) => { if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(m)); }, []);
+
+  // Undo / redo of my own marks (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), and "clear mine".
+  const cur = useRef({ strokes, notes, me }); cur.current = { strokes, notes, me };
+  const log = useRef<{ kind: "stroke" | "note"; id: string }[]>([]);
+  const redoStack = useRef<({ kind: "stroke"; s: Stroke } | { kind: "note"; n: Note })[]>([]);
+  const [, bump] = useState(0);
+  const logMine = useCallback((kind: "stroke" | "note", id: string) => { log.current.push({ kind, id }); redoStack.current = []; bump((n) => n + 1); }, []);
+  const undo = useCallback(() => {
+    while (log.current.length) {
+      const e = log.current.pop()!;
+      if (e.kind === "stroke") {
+        const s = cur.current.strokes.find((x) => x.id === e.id); if (!s) continue;
+        redoStack.current.push({ kind: "stroke", s }); apply({ t: "stroke_del", id: e.id }); send({ t: "stroke_del", id: e.id }); break;
+      } else {
+        const n = cur.current.notes.find((x) => x.id === e.id); if (!n) continue;
+        redoStack.current.push({ kind: "note", n }); apply({ t: "note_del", id: e.id }); send({ t: "note_del", id: e.id }); break;
+      }
+    }
+    bump((n) => n + 1);
+  }, [apply, send]);
+  const redo = useCallback(() => {
+    const r = redoStack.current.pop(); if (!r) return;
+    if (r.kind === "stroke") {
+      const s = r.s; apply({ t: "stroke", id: s.id, u: cur.current.me, color: s.color, width: s.width, pts: s.pts });
+      for (let i = 0; i < Math.max(1, s.pts.length); i += 400) send({ t: "stroke", id: s.id, color: s.color, width: s.width, pts: s.pts.slice(i, i + 400) });
+      log.current.push({ kind: "stroke", id: s.id });
+    } else { apply({ t: "note", note: r.n }); send({ t: "note", ...r.n }); log.current.push({ kind: "note", id: r.n.id }); }
+    bump((n) => n + 1);
+  }, [apply, send]);
+  const clearMine = useCallback(() => { apply({ t: "clear_user", u: cur.current.me }); send({ t: "clear_mine" }); log.current = []; redoStack.current = []; bump((n) => n + 1); }, [apply, send]);
+  const canDrawNow = host || drawers.includes(me);
+  useEffect(() => {
+    if (!enabled || !canDrawNow) return;
+    const h = (e: KeyboardEvent) => {
+      const tg = e.target as HTMLElement | null; if (tg && /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }, [enabled, canDrawNow, undo, redo]);
+  return { me, host, drawers, strokes, notes, canDraw: canDrawNow, send, apply, logMine, undo, redo, clearMine, canUndo: log.current.length > 0, canRedo: redoStack.current.length > 0 };
+}
+
+const COLORS = ["#F2542D", "#F5B700", "#14B8A6", "#5B5BD6", "#C13584", "#FFFFFF"];
+
+export function ScreenTile({ pub, label, ann, offscreen }: { pub: TrackPublication; label: string; ann: Annot; offscreen?: boolean }) {
+  const { t } = useI18n();
+  const tile = useRef<HTMLDivElement>(null); const video = useRef<HTMLVideoElement>(null); const canvas = useRef<HTMLCanvasElement>(null);
+  const [rect, setRect] = useState({ x: 0, y: 0, w: 1, h: 1 });
+  const [tool, setTool] = useState<"off" | "pen" | "note">("pen");
+  const [color, setColor] = useState(COLORS[0]);
+  const [isFs, setIsFs] = useState(false); const [hint, setHint] = useState(true);
+  useEffect(() => { const h = () => setIsFs(document.fullscreenElement === tile.current); document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
+  useEffect(() => { const id = setTimeout(() => setHint(false), 7000); return () => clearTimeout(id); }, []);
+  const toggleFs = () => { const el = tile.current; if (!el) return; if (document.fullscreenElement === el) document.exitFullscreen(); else el.requestFullscreen?.().catch(() => {}); };
+  const drawing = useRef<{ id: string; sent: number; pts: [number, number][]; line?: boolean } | null>(null);
+
+  useEffect(() => {
+    const el = video.current, tr = pub.track;
+    if (!el || !tr) return;
+    tr.attach(el);
+    return () => { tr.detach(el); };
+  }, [pub, pub.track]);
+
+  // Content rect of the video inside the tile (object-fit: contain).
+  const measure = useCallback(() => {
+    const tl = tile.current, v = video.current; if (!tl || !v || !v.videoWidth) return;
+    const W = tl.clientWidth, H = tl.clientHeight, ar = v.videoWidth / v.videoHeight;
+    const w = Math.min(W, H * ar), h = w / ar;
+    setRect({ x: (W - w) / 2, y: (H - h) / 2, w, h });
+  }, []);
+  useEffect(() => {
+    const tl = tile.current, v = video.current; if (!tl || !v) return;
+    const ro = new ResizeObserver(measure); ro.observe(tl);
+    v.addEventListener("loadedmetadata", measure); v.addEventListener("resize", measure);
+    measure();
+    return () => { ro.disconnect(); v.removeEventListener("loadedmetadata", measure); v.removeEventListener("resize", measure); };
+  }, [measure]);
+
+  const [prev, setPrev] = useState<[[number, number], [number, number]] | null>(null); // Shift-held straight line preview
+  // Draw strokes.
+  useEffect(() => {
+    const c = canvas.current; if (!c) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.max(1, rect.w * dpr); c.height = Math.max(1, rect.h * dpr);
+    const g = c.getContext("2d")!; g.scale(dpr, dpr); g.lineCap = "round"; g.lineJoin = "round";
+    for (const s of ann.strokes) {
+      if (!s.pts.length) continue;
+      g.strokeStyle = s.color; g.lineWidth = s.width; g.beginPath();
+      g.moveTo(s.pts[0][0] * rect.w, s.pts[0][1] * rect.h);
+      for (const p of s.pts.slice(1)) g.lineTo(p[0] * rect.w, p[1] * rect.h);
+      if (s.pts.length === 1) g.lineTo(s.pts[0][0] * rect.w + 0.1, s.pts[0][1] * rect.h);
+      g.stroke();
+    }
+    if (prev) { g.strokeStyle = color; g.lineWidth = 3; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(prev[0][0] * rect.w, prev[0][1] * rect.h); g.lineTo(prev[1][0] * rect.w, prev[1][1] * rect.h); g.stroke(); g.setLineDash([]); }
+  }, [ann.strokes, rect, prev, color]);
+
+  const norm = (e: React.PointerEvent): [number, number] => {
+    const b = canvas.current!.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))];
+  };
+  const flush = (final: boolean) => {
+    const d = drawing.current; if (!d) return;
+    const fresh = d.pts.slice(d.sent);
+    if (fresh.length || final) { ann.send({ t: "stroke", id: d.id, color, width: 3, pts: fresh }); d.sent = d.pts.length; }
+  };
+  const active = ann.canDraw && tool !== "off";
+  const onDown = (e: React.PointerEvent) => {
+    if (!active) return;
+    const p = norm(e);
+    if (tool === "note") {
+      const text = window.prompt(t("noteText"));
+      if (text?.trim()) { const note = { id: rid(), u: ann.me, x: p[0], y: p[1], text: text.trim() }; ann.apply({ t: "note", note }); ann.send({ t: "note", ...note }); ann.logMine("note", note.id); }
+      return;
+    }
+    (e.target as Element).setPointerCapture(e.pointerId);
+    const nd = { id: rid(), sent: 0, pts: [p], line: e.shiftKey }; drawing.current = nd;
+    ann.apply({ t: "stroke", id: nd.id, u: ann.me, color, width: 3, pts: [p] });
+    ann.logMine("stroke", nd.id);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drawing.current; if (!d) return;
+    const p = norm(e);
+    if (d.line) { setPrev([d.pts[0], p]); return; } // Shift: straight line, committed on release
+    d.pts.push(p);
+    ann.apply({ t: "stroke", id: d.id, u: ann.me, color, width: 3, pts: [p] });
+    if (d.pts.length - d.sent >= 4) flush(false);
+  };
+  const onUp = (e?: React.PointerEvent) => {
+    const d = drawing.current;
+    if (d && d.line && prev) { d.pts.push(prev[1]); ann.apply({ t: "stroke", id: d.id, u: ann.me, color, width: 3, pts: [prev[1]] }); }
+    setPrev(null); flush(true); drawing.current = null; void e;
+  };
+
+  return (
+    <div className={`tile screen${offscreen ? " offscreen" : ""}${isFs ? " isfs" : ""}`} ref={tile} onDoubleClick={() => { if (!active) toggleFs(); }}>
+      <video ref={video} autoPlay playsInline muted />
+      <div className="ann" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: active ? "auto" : "none", cursor: tool === "pen" ? "crosshair" : tool === "note" ? "text" : "default" }}
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        <canvas ref={canvas} style={{ width: "100%", height: "100%" }} />
+        {ann.notes.map((n) => (
+          <div key={n.id} className="note" style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%`, pointerEvents: "auto" }}>
+            {n.text}
+            {(ann.host || n.u === ann.me) && ann.canDraw && <button aria-label="delete" onClick={() => { ann.apply({ t: "note_del", id: n.id }); ann.send({ t: "note_del", id: n.id }); }}>×</button>}
+          </div>
+        ))}
+      </div>
+      <div className="label">{label}</div>
+      {!offscreen && <button className="fsbtn" onClick={toggleFs} title={isFs ? t("exitFullscreenShare") : t("fullscreenShare")} aria-label={isFs ? t("exitFullscreenShare") : t("fullscreenShare")}>{isFs ? I.fullExit : I.full}<span>{isFs ? t("exitFullscreenShare") : t("fullscreenShare")}</span></button>}
+      {!offscreen && hint && !isFs && !active && <div className="fshint">{t("fsHint")}</div>}
+      {ann.canDraw && (
+        <div className="annbar">
+          <button className={tool === "pen" ? "on" : ""} onClick={() => setTool(tool === "pen" ? "off" : "pen")} title="Shift = straight line">✏ {t("pen")}</button>
+          <button className={tool === "note" ? "on" : ""} onClick={() => setTool(tool === "note" ? "off" : "note")}>{t("note")}</button>
+          {COLORS.map((c) => <span key={c} className={`sw${c === color ? " sel" : ""}`} style={{ background: c }} onClick={() => setColor(c)} />)}
+          <button onClick={ann.undo} disabled={!ann.canUndo} title="Ctrl+Z" aria-label={t("undo")}>↶</button>
+          <button onClick={ann.redo} disabled={!ann.canRedo} title="Ctrl+Y" aria-label={t("redo")}>↷</button>
+          <button onClick={ann.clearMine}>{t("clearMine")}</button>
+          {ann.host && <button className="danger" onClick={() => ann.send({ t: "clear" })}>{t("clearAll")}</button>}
+        </div>
+      )}
+    </div>
+  );
+}

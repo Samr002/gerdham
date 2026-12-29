@@ -1,0 +1,11 @@
+server/target/
+server/.env
+.env
+web/node_modules/
+web/dist/
+app/node_modules/
+app/dist/
+app/test/.tmp/
+*.db
+*.db-*
+server/data/

@@ -1,0 +1,19 @@
+[Unit]
+Description=Gerdham: map provider-NAT'd public IP YOUR_PUBLIC_IP (internal .146) onto a local address
+Before=gerdham-livekit.service gerdham-turn.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The provider forwards public .244 to this host as internal .146, and eth0 does not own .244.
+# We also give .244 to a dummy interface (pion ignores lo) so LiveKit and coturn bind/advertise the real public address and talk to each other locally (TURN relay permission checks need the peer to be .244).
+# In: UDP media ports arriving for .146 are redirected to .244. Out: UDP from .244 leaves as .146 (what the provider NAT expects).
+ExecStart=/bin/sh -c 'ip link show gerdham0 >/dev/null 2>&1 || ip link add gerdham0 type dummy; ip addr show dev gerdham0 | grep -q YOUR_PUBLIC_IP || ip addr add YOUR_PUBLIC_IP/32 dev gerdham0; ip link set gerdham0 up; \
+ iptables -t nat -C PREROUTING -d YOUR_INTERNAL_IP -p udp -m multiport --dports 50000:50200 -j DNAT --to-destination YOUR_PUBLIC_IP 2>/dev/null || iptables -t nat -A PREROUTING -d YOUR_INTERNAL_IP -p udp -m multiport --dports 50000:50200 -j DNAT --to-destination YOUR_PUBLIC_IP; \
+ iptables -t nat -C POSTROUTING -o eth0 -s YOUR_PUBLIC_IP -p udp -j SNAT --to-source YOUR_INTERNAL_IP 2>/dev/null || iptables -t nat -A POSTROUTING -o eth0 -s YOUR_PUBLIC_IP -p udp -j SNAT --to-source YOUR_INTERNAL_IP'
+ExecStop=/bin/sh -c 'iptables -t nat -D PREROUTING -d YOUR_INTERNAL_IP -p udp -m multiport --dports 50000:50200 -j DNAT --to-destination YOUR_PUBLIC_IP; iptables -t nat -D POSTROUTING -o eth0 -s YOUR_PUBLIC_IP -p udp -j SNAT --to-source YOUR_INTERNAL_IP; ip link del gerdham0; true'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Gerdham coturn (TURN over TLS)
+After=network.target gerdham-nat.service
+Requires=gerdham-nat.service
+
+[Service]
+User=turnserver
+ExecStart=/usr/bin/turnserver -c /etc/gerdham/turnserver.conf
+Restart=on-failure
+RestartSec=3
+MemoryMax=150M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

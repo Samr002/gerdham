@@ -1,0 +1,18 @@
+# Gerdham LiveKit config (systemd install, no Docker). Keys come from the LIVEKIT_KEYS env var in /etc/gerdham/livekit.env.
+# Server has two public IPs NAT'd to internal .126/.146; Gerdham's public .244 maps to internal YOUR_INTERNAL_IP (see gerdham-nat.service).
+port: 7880
+bind_addresses: ["127.0.0.1"]   # only nginx talks to the signaling port
+rtc:
+  tcp_port: 7881                # ICE/TCP fallback for networks that block UDP
+  port_range_start: 50000       # UDP media
+  port_range_end: 50200
+  node_ip: YOUR_PUBLIC_IP
+  use_external_ip: false
+  ips:
+    includes: ["YOUR_PUBLIC_IP/32"]   # bind ICE only to the public address (it lives on lo, see gerdham-nat.service)
+turn:
+  enabled: false              # TURN is coturn (gerdham-turn.service); the API hands its credentials to clients
+room:
+  max_participants: 25
+logging:
+  level: info

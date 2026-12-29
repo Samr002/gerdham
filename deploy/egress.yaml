@@ -1,0 +1,16 @@
+# LiveKit Egress config (draft for the new server; NOT installed anywhere). Run with Docker, host networking:
+#   docker run -d --name gerdham-egress --restart always --network host --cap-add SYS_ADMIN \
+#     -e EGRESS_CONFIG_FILE=/etc/egress.yaml -v /etc/gerdham/egress.yaml:/etc/egress.yaml:ro \
+#     -v /var/lib/gerdham/recordings:/out livekit/egress
+# Check the current image tag and flags in the LiveKit Egress docs at install time.
+log_level: info
+api_key: REPLACE_WITH_LIVEKIT_API_KEY
+api_secret: REPLACE_WITH_LIVEKIT_API_SECRET
+# Same public address the browsers use (egress's headless Chrome also connects here).
+ws_url: wss://gerdham.example.com
+redis:
+  address: 127.0.0.1:6379      # the SAME Redis the LiveKit server uses (add `redis:` to livekit.yaml too)
+# Local files only (no cloud upload): the container writes to /out, which is the host folder DATA_DIR/recordings.
+# max_concurrent / CPU limits: tune after a load test; LiveKit's guidance is about 4 CPU + 4 GB per RoomComposite.
+cpu_cost:
+  room_composite_cpu_cost: 3.0

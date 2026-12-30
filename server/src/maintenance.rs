@@ -10,7 +10,7 @@ pub async fn security_headers(State(s): State<Shared>, req: Request, next: Next)
     let lk = s.cfg.lk_public_url.clone();
     let lk_http = lk.replacen("ws://", "http://", 1).replacen("wss://", "https://", 1);
     let csp = format!(
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
          worker-src 'self' blob:; connect-src 'self' ws://{host} wss://{host} {lk} {lk_http}; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org; base-uri 'self'; form-action 'self'"
     );
     let resp_ok = resp.status().is_success();

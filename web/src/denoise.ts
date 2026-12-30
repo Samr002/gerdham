@@ -39,6 +39,25 @@ function rnnoiseProcessor(): TrackProcessor<Track.Kind.Audio, AudioProcessorOpti
   return self;
 }
 
+/**
+ * Can this page compile WebAssembly at all? A strict Content-Security-Policy (no 'wasm-unsafe-eval') makes the compile fail, and the
+ * RNNoise worklet then keeps running without a model and sends SILENCE. So this is checked before the processor is installed.
+ */
+let wasmOk: Promise<boolean> | null = null;
+function canRunWasm(): Promise<boolean> {
+  wasmOk ??= loadRnnoise({ url: wasmUrl, simdUrl }).then((bin) => WebAssembly.compile(bin)).then(() => true, () => false);
+  return wasmOk;
+}
+
+/** Loudest sample of a track over ms milliseconds (used to prove the processed microphone is not silent). */
+async function peakOf(track: MediaStreamTrack, ms: number): Promise<number> {
+  const ctx = new AudioContext(); await ctx.resume().catch(() => {});
+  const an = ctx.createAnalyser(); ctx.createMediaStreamSource(new MediaStream([track])).connect(an);
+  const buf = new Float32Array(an.fftSize); let mx = 0; const t0 = Date.now();
+  while (Date.now() - t0 < ms) { await new Promise((r) => setTimeout(r, 60)); an.getFloatTimeDomainData(buf); for (const v of buf) mx = Math.max(mx, Math.abs(v)); }
+  await ctx.close().catch(() => {}); return mx;
+}
+
 /** Turns AI noise removal on or off for the published microphone. Returns false when the browser cannot do it (then the browser's own suppression stays). */
 export async function applyDenoise(room: Room, on: boolean): Promise<boolean> {
   const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track as LocalAudioTrack | undefined;
@@ -46,10 +65,17 @@ export async function applyDenoise(room: Room, on: boolean): Promise<boolean> {
   try {
     if (on) {
       if (typeof AudioWorkletNode === "undefined") return false;
+      if (!(await canRunWasm())) return false; // blocked by the page policy: keep the browser's own suppression
       if (track.getProcessor()?.name === "gerdham-rnnoise") return true;
       // The browser's own suppression is switched off so the two do not stack (echo cancellation and gain control stay on).
       await track.setProcessor(rnnoiseProcessor());
       await track.restartTrack({ noiseSuppression: false, echoCancellation: true, autoGainControl: true }).catch(() => {});
+      // Safety net: if the processed sound is silent while the microphone itself is not, switch back at once.
+      const raw = rawMicTrack, out = track.mediaStreamTrack;
+      if (raw && out && out !== raw) {
+        const [a, b] = await Promise.all([peakOf(raw, 2500), peakOf(out, 2500)]);
+        if (a > 0.02 && b < a * 0.01) { try { await track.stopProcessor(); await track.restartTrack({ noiseSuppression: true, echoCancellation: true, autoGainControl: true }); } catch { /* */ } return false; }
+      }
     } else if (track.getProcessor()) {
       await track.stopProcessor();
       await track.restartTrack({ noiseSuppression: true, echoCancellation: true, autoGainControl: true }).catch(() => {});

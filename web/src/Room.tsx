@@ -372,7 +372,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
           <h2>{t("settings")}</h2>
           <p className="hint">{t("shortcuts")}</p>
           <label className="chk"><input type="checkbox" checked={blur} onChange={(e) => setBlur(e.target.checked)} />{t("blur")}</label>
-          {/* AI noise removal switch hidden: it sent silence in real Chrome (see CLAUDE.md Round 9). Re-enable after the fix is verified. */}
+          <label className="chk"><input type="checkbox" checked={aiNoise} onChange={(e) => setAiNoise(e.target.checked)} />{t("aiNoise")}</label>
           <label className="chk"><input type="checkbox" checked={noise} disabled={aiNoise} onChange={(e) => { setNoise(e.target.checked); setNoiseSuppression(room, e.target.checked); }} />{t("noiseSup")}</label>
           {fxMsg && <p className="hint">{fxMsg}</p>}
           <label>{t("microphone")}</label>

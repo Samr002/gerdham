@@ -8,6 +8,7 @@ import { ScreenTile, useAnnotations } from "./annot";
 import { RecButton } from "./rec";
 import { DrawingsBoard } from "./board";
 import { createPortal } from "react-dom";
+import { canFullscreen, enterFs, exitFs, fsElement } from "./fs";
 import { BY_EMOJI, I } from "./icons";
 import { useMeetData } from "./meetdata";
 import { ChatPanel, PeoplePanel } from "./panels";
@@ -93,6 +94,8 @@ function Btn({ icon, label, badge, ...rest }: { icon: string; label: string; bad
   return <button {...rest} title={label} aria-label={label}><span className="ic">{BY_EMOJI[icon] ?? icon}{badge ? <em className="bdg">{badge > 9 ? "9+" : badge}</em> : null}</span><span className="tx">{label}</span></button>;
 }
 
+const IOS = typeof navigator !== "undefined" && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
 export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = true, passcode = "", canEnd = false }: { slug: string; title: string; onLeave: () => void; startMic?: boolean; startCam?: boolean; passcode?: string; canEnd?: boolean }) {
   const { t } = useI18n();
   const [room] = useState(() => new Room({
@@ -100,7 +103,8 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     adaptiveStream: { pauseVideoInBackground: false }, dynacast: true,
     audioCaptureDefaults: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
     publishDefaults: { simulcast: true },
-    videoCaptureDefaults: { resolution: VideoPresets.h540.resolution },
+    // Phones: 360p capture is plenty for a tile and saves battery, heat and uplink.
+    videoCaptureDefaults: { resolution: (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? VideoPresets.h360 : VideoPresets.h540).resolution },
   }));
   const [, force] = useState(0);
   const [error, setError] = useState("");
@@ -136,7 +140,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
   const loadInfo = () => api.meeting(slug).then(setInfo).catch(() => {});
   useEffect(() => {
     if (!connected || !isMod) return;
-    loadInfo(); const i = setInterval(loadInfo, 3000); return () => clearInterval(i);
+    loadInfo(); const i = setInterval(() => { if (!document.hidden) loadInfo(); }, 3000); return () => clearInterval(i);
   }, [connected, isMod, slug]); // eslint-disable-line react-hooks/exhaustive-deps
   const camOnNow = room.localParticipant.isCameraEnabled;
   useEffect(() => {
@@ -151,9 +155,16 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     const evs = [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed,
       RoomEvent.TrackPublished, RoomEvent.TrackUnpublished, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished,
       RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.ActiveSpeakersChanged, RoomEvent.ConnectionQualityChanged];
+    // Quality and speaker events fire several times a second with 10-20 people: batch them into at most one redraw per 250 ms.
+    let timer: number | undefined;
+    const soon = () => { if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; rerender(); }, 250); };
+    const noisy = new Set<string>([RoomEvent.ConnectionQualityChanged, RoomEvent.ActiveSpeakersChanged]);
     evs.forEach((e) => room.on(e, (...a: unknown[]) => {
-      if (e === RoomEvent.ActiveSpeakersChanged) setSpeakers((a[0] as Participant[]).map((x) => x.identity));
-      rerender();
+      if (e === RoomEvent.ActiveSpeakersChanged) {
+        const ids = (a[0] as Participant[]).map((x) => x.identity);
+        setSpeakers((cur) => (cur.length === ids.length && cur.every((x, i) => x === ids[i]) ? cur : ids));
+      }
+      if (noisy.has(e)) soon(); else rerender();
     }));
     const refreshDevices = async () => {
       const [a, v, o] = await Promise.all([Room.getLocalDevices("audioinput", false), Room.getLocalDevices("videoinput", false), Room.getLocalDevices("audiooutput", false)].map((p) => p.catch(() => [] as MediaDeviceInfo[])));
@@ -162,7 +173,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
       for (const [kind, list] of [["audioinput", a], ["audiooutput", o]] as const) {
         const cur = room.getActiveDevice(kind);
         const gone = cur && cur !== "default" && !list.some((d) => d.deviceId === cur);
-        if (list.length && (gone || !picked.current[kind])) room.switchActiveDevice(kind, "default").catch(() => {});
+        if (list.length && (gone || (!picked.current[kind] && cur && cur !== "default"))) room.switchActiveDevice(kind, "default").catch(() => {});
       }
       rerender();
     };
@@ -172,13 +183,16 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     (async () => {
       try {
         // Ask for microphone and camera together, once, before anything else (also unlocks device names for Bluetooth headsets).
-        try { const st = await navigator.mediaDevices.getUserMedia({ audio: true, video: true }); st.getTracks().forEach((x) => x.stop()); }
-        catch { try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((x) => x.stop()); } catch { /* continue without */ } }
+        // iOS Safari: stopping a probe stream and re-opening the mic right away often fails or leaves a silent track, so there LiveKit asks for permission itself.
+        if (!IOS) {
+          try { const st = await navigator.mediaDevices.getUserMedia({ audio: true, video: true }); st.getTracks().forEach((x) => x.stop()); }
+          catch { try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((x) => x.stop()); } catch { /* continue without */ } }
+        }
         const j = await api.join(slug, passcode);
         await room.connect(j.url, j.token, j.ice_servers?.length ? { rtcConfig: { iceServers: j.ice_servers } } : undefined);
         if (dead) { room.disconnect(); return; }
         setConnected(true);
-        await room.localParticipant.setMicrophoneEnabled(startMic).catch(() => {});
+        await room.localParticipant.setMicrophoneEnabled(startMic).catch(async () => { await new Promise((res) => setTimeout(res, 700)); await room.localParticipant.setMicrophoneEnabled(startMic).catch(() => { setMicErr(true); setTimeout(() => setMicErr(false), 6000); }); });
         await room.localParticipant.setCameraEnabled(startCam).catch(() => {});
         await refreshDevices();
         setNeedAudio(!room.canPlaybackAudio);
@@ -186,6 +200,25 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     })();
     return () => { dead = true; room.disconnect(); };
   }, [room, slug]);
+
+  // Phones: a call, Siri or switching apps can kill the mic/camera track. When the page is visible again, bring back what was on.
+  useEffect(() => {
+    const back = async () => {
+      if (document.hidden || !connected) return;
+      const p = room.localParticipant;
+      try { await room.startAudio(); } catch { /* needs a tap, the button shows */ }
+      for (const src of [Track.Source.Microphone, Track.Source.Camera] as const) {
+        const pub = p.getTrackPublication(src); const mt = pub?.track?.mediaStreamTrack;
+        if (pub?.track && !pub.isMuted && mt && mt.readyState === "ended") {
+          await p.unpublishTrack(pub.track, true).catch(() => {});
+          await (src === Track.Source.Microphone ? p.setMicrophoneEnabled(true) : p.setCameraEnabled(true)).catch(() => {});
+        }
+      }
+      rerender();
+    };
+    document.addEventListener("visibilitychange", back); window.addEventListener("pageshow", back);
+    return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("pageshow", back); };
+  }, [room, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canShare = typeof navigator.mediaDevices?.getDisplayMedia === "function";
   useEffect(() => { document.body.classList.add("inroom"); return () => document.body.classList.remove("inroom"); }, []);
@@ -220,6 +253,22 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
   useEffect(() => () => { pip?.close(); }, [pip]);
 
   if (speakers[0]) lastSp.current = speakers[0];
+  const [micErr, setMicErr] = useState(false);
+  // Phones: a muted or interrupted mic track can come back dead. Re-create it and retry once before giving up.
+  const toggleMic = async () => {
+    const want = !micOn; setMicErr(false);
+    const enable = async () => {
+      const pub = lp.getTrackPublication(Track.Source.Microphone);
+      const mt = pub?.track?.mediaStreamTrack;
+      if (want && pub?.track && mt && mt.readyState === "ended") await lp.unpublishTrack(pub.track, true).catch(() => {});
+      await lp.setMicrophoneEnabled(want);
+    };
+    try { await enable(); } catch {
+      await new Promise((res) => setTimeout(res, 600));
+      try { await enable(); } catch { if (want) { setMicErr(true); setTimeout(() => setMicErr(false), 6000); } }
+    }
+    rerender();
+  };
   const toggleShare = async () => {
     if (!connected) return;
     if (!canShare) { alert(t("noShareMobile")); return; }
@@ -241,14 +290,14 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     const tg = e.target as HTMLElement | null; if (tg && /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
     if (e.ctrlKey || e.metaKey || e.altKey || !connected) return;
     switch (e.key.toLowerCase()) {
-      case "m": lp.setMicrophoneEnabled(!micOn).then(rerender); break;
+      case "m": toggleMic(); break;
       case "v": lp.setCameraEnabled(!camOn).then(rerender); break;
       case "s": toggleShare(); break;
       case "h": md.toggleHand(); break;
       case "c": setSide((x) => (x === "chat" ? null : "chat")); break;
       case "p": setSide((x) => (x === "people" ? null : "people")); break;
       case "g": setView((v) => (v === "gallery" ? "speaker" : "gallery")); break;
-      case "f": document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen?.(); break;
+      case "f": fsElement() ? exitFs() : box.current && enterFs(box.current); break;
       default: return;
     }
     e.preventDefault();
@@ -266,7 +315,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
         {shares.length > 0 && (
           <div className={`screens${winShare && sharing ? " winshare" : ""}`}>
             {shares.map(({ p, pub }) => (
-              <ScreenTile key={p.identity + "-screen"} pub={pub!} label={`${p.name || p.identity} — ${t("screen")}`} ann={ann} offscreen={p.isLocal && !winShare} />
+              <ScreenTile key={p.identity + "-screen"} pub={pub!} label={`${p.name || p.identity} — ${t("screen")}`} ann={ann} names={names} offscreen={p.isLocal && !winShare} />
             ))}
             {sharing && (
               <div className="tile selfshare">
@@ -293,6 +342,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
       </div>
       </div>
       <div className="reacts" aria-hidden="true">{md.reactions.map((r) => <div key={r.id} className="rx" style={{ left: `${r.x}%` }}>{r.emoji}<small>{r.name}</small></div>)}</div>
+      {micErr && <div className="toasts"><div className="toast err"><span className="ti">!</span><div><b>{t("micFail")}</b><small>{t("micFailHint")}</small></div></div></div>}
       {needAudio && <button className="enable-sound" onClick={() => room.startAudio().then(() => setNeedAudio(false))}>🔈 {t("enableSound")}</button>}
       {settings && (
         <div className="perm card">
@@ -340,15 +390,15 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
           {info?.passcode ? <p className="hint">{t("passcode")}: <b>{info.passcode}</b></p> : null}
         </div>)}
       {lost && <div className="msg err" style={{ textAlign: "center", padding: 8 }}>{t("callEnded")}</div>}
-      {pip && createPortal(<div className="pipwrap">{winShare && localShare ? <ScreenTile pub={localShare} label={t("sharingWindowNow")} ann={ann} offscreen={false} /> : <DrawingsBoard ann={ann} names={names} track={localShare?.track?.mediaStreamTrack} />}</div>, pip.document.body)}
+      {pip && createPortal(<div className="pipwrap">{winShare && localShare ? <ScreenTile pub={localShare} label={t("sharingWindowNow")} ann={ann} names={names} offscreen={false} /> : <DrawingsBoard ann={ann} names={names} track={localShare?.track?.mediaStreamTrack} />}</div>, pip.document.body)}
       <div className="controls">
-        <Btn icon={micOn ? "🎤" : "🔇"} label={micOn ? t("mute") : t("unmute")} disabled={!connected} className={micOn ? "" : "off"} onClick={async () => { await lp.setMicrophoneEnabled(!micOn); rerender(); }} />
+        <Btn icon={micOn ? "🎤" : "🔇"} label={micOn ? t("mute") : t("unmute")} disabled={!connected} className={micOn ? "" : "off"} onClick={toggleMic} />
         <Btn icon={camOn ? "📷" : "🚫"} label={camOn ? t("camOff") : t("camOn")} disabled={!connected} className={camOn ? "" : "off"} onClick={async () => { await lp.setCameraEnabled(!camOn); rerender(); }} />
         <Btn icon="🖥" label={sharing ? t("stopShare") : t("shareScreen")} disabled={!connected} className={sharing ? "on" : ""} onClick={toggleShare} />
         {sharing && (!desk || winShare) && "documentPictureInPicture" in window && <Btn icon="🗔" label={t("floatBoard")} className={pip ? "on" : ""} onClick={() => (pip ? pip.close() : openPip())} />}
         {ann.host && connected && <RecButton room={room} slug={slug} title={title} onServerStart={md.wbResync} getNotes={() => annRef.current.notes} />}
         <div className="reactwrap">
-          {reactOpen && <div className="reactbar">{["👍", "👏", "❤️", "😂", "😮", "🎉"].map((e) => <button key={e} onClick={() => { md.react(e); setReactOpen(false); }}>{e}</button>)}</div>}
+          {reactOpen && <div className="reactbar">{["👍", "👏", "❤️", "😂", "😮", "🎉", "🖕"].map((e) => <button key={e} onClick={() => { md.react(e); setReactOpen(false); }}>{e}</button>)}</div>}
           <Btn icon="😊" label={t("react")} className={reactOpen ? "on" : ""} disabled={!connected} onClick={() => setReactOpen(!reactOpen)} />
         </div>
         <Btn icon="💬" label={t("chat")} className={side === "chat" ? "on" : ""} badge={md.unread || undefined} onClick={() => setSide(side === "chat" ? null : "chat")} />
@@ -361,7 +411,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
               <Btn icon="🧾" label={t("whiteboard")} className={md.wb.open ? "on" : ""} disabled={!connected} onClick={() => md.wbSet(!md.wb.open)} />
               {isMod && <Btn icon="🔒" label={t("security")} className={secOpen ? "on" : ""} badge={info?.waiting?.length || undefined} onClick={() => { setSecOpen(!secOpen); setSettings(false); }} />}
               <Btn icon="⚙️" label={t("settings")} className={settings ? "on" : ""} onClick={() => { setSettings(!settings); setSecOpen(false); }} />
-              <Btn icon="⛶" label={t("fullscreen")} onClick={() => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen?.())} />
+              {canFullscreen() && <Btn icon="⛶" label={t("fullscreen")} onClick={() => (fsElement() ? exitFs() : box.current && enterFs(box.current))} />}
             </div>
           )}
           <Btn icon="⋯" label={t("more")} className={moreOpen ? "on" : ""} badge={(isMod && info?.waiting?.length) || undefined} onClick={() => setMoreOpen(!moreOpen)} />

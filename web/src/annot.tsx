@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TrackPublication } from "livekit-client";
 import { useI18n } from "./i18n";
 import { I } from "./icons";
+import { enterFs, exitFs, fsElement } from "./fs";
 
 export type Stroke = { id: string; u: number; color: string; width: number; pts: [number, number][] };
 export type Note = { id: string; u: number; x: number; y: number; text: string };
@@ -104,18 +105,70 @@ export function useAnnotations(slug: string, enabled: boolean, rec?: string): An
   return { me, host, drawers, strokes, notes, canDraw: canDrawNow, send, apply, logMine, undo, redo, clearMine, canUndo: log.current.length > 0, canRedo: redoStack.current.length > 0 };
 }
 
+/** Who is drawing: a name tag at the start of every other person's stroke (about 1.5 s), plus the people who drew in the last minute (for the host). */
+function useDrawActivity(ann: Annot, names: Record<number, string>) {
+  const seen = useRef<Set<string>>(new Set()); const first = useRef(true);
+  const [tags, setTags] = useState<{ id: string; x: number; y: number; name: string; color: string }[]>([]);
+  const [last, setLast] = useState<Record<number, number>>({});
+  const nm = useRef(names); nm.current = names;
+  useEffect(() => {
+    const fresh = ann.strokes.filter((s) => !seen.current.has(s.id));
+    if (!fresh.length) return;
+    fresh.forEach((s) => seen.current.add(s.id));
+    if (first.current) { first.current = false; if (fresh.length > 1) return; } // snapshot for a late joiner: no tags
+    const others = fresh.filter((s) => s.u !== ann.me && s.pts.length);
+    if (!others.length) return;
+    setLast((l) => { const n = { ...l }; others.forEach((s) => { n[s.u] = Date.now(); }); return n; });
+    const add = others.map((s) => ({ id: s.id, x: s.pts[0][0], y: s.pts[0][1], name: nm.current[s.u] || `#${s.u}`, color: s.color }));
+    setTags((c) => [...c, ...add]);
+    const ids = new Set(add.map((a) => a.id));
+    setTimeout(() => setTags((c) => c.filter((x) => !ids.has(x.id))), 1500);
+  }, [ann.strokes, ann.me]);
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(i); }, []);
+  const recent = Object.entries(last).filter(([, ts]) => Date.now() - ts < 60000).map(([u]) => Number(u));
+  return { tags, recent };
+}
+
 const COLORS = ["#F2542D", "#F5B700", "#14B8A6", "#5B5BD6", "#C13584", "#FFFFFF"];
 
-export function ScreenTile({ pub, label, ann, offscreen }: { pub: TrackPublication; label: string; ann: Annot; offscreen?: boolean }) {
+export function ScreenTile({ pub, label, ann, offscreen, names = {} }: { pub: TrackPublication; label: string; ann: Annot; offscreen?: boolean; names?: Record<number, string> }) {
   const { t } = useI18n();
   const tile = useRef<HTMLDivElement>(null); const video = useRef<HTMLVideoElement>(null); const canvas = useRef<HTMLCanvasElement>(null);
   const [rect, setRect] = useState({ x: 0, y: 0, w: 1, h: 1 });
   const [tool, setTool] = useState<"off" | "pen" | "note">("pen");
   const [color, setColor] = useState(COLORS[0]);
-  const [isFs, setIsFs] = useState(false); const [hint, setHint] = useState(true);
-  useEffect(() => { const h = () => setIsFs(document.fullscreenElement === tile.current); document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
+  const [realFs, setRealFs] = useState(false); const [pfs, setPfs] = useState(false); const [hint, setHint] = useState(true);
+  const isFs = realFs || pfs;
+  const { tags, recent } = useDrawActivity(ann, names);
+  // The toolbar can be dragged by its handle; the place is remembered.
+  const [barPos, setBarPos] = useState<{ x: number; y: number } | null>(() => { try { return JSON.parse(localStorage.getItem("gerdham.annbar") || "null"); } catch { return null; } });
+  const barEl = useRef<HTMLDivElement>(null); const dragBar = useRef<{ dx: number; dy: number } | null>(null);
+  const barDown = (e: React.PointerEvent) => {
+    const b = barEl.current, tl = tile.current; if (!b || !tl) return;
+    const r = b.getBoundingClientRect(), tr = tl.getBoundingClientRect();
+    dragBar.current = { dx: e.clientX - r.left + tr.left, dy: e.clientY - r.top + tr.top };
+    (e.currentTarget as Element).setPointerCapture(e.pointerId); e.preventDefault();
+  };
+  const barMove = (e: React.PointerEvent) => {
+    const d = dragBar.current, b = barEl.current, tl = tile.current; if (!d || !b || !tl) return;
+    setBarPos({ x: Math.max(0, Math.min(tl.clientWidth - b.offsetWidth, e.clientX - d.dx)), y: Math.max(0, Math.min(tl.clientHeight - b.offsetHeight, e.clientY - d.dy)) });
+  };
+  const barUp = () => { if (dragBar.current) { dragBar.current = null; try { localStorage.setItem("gerdham.annbar", JSON.stringify(barPos)); } catch { /* private mode */ } } };
+  // Real full screen where the browser allows it; otherwise (iPhone Safari) the tile fills the page instead.
+  useEffect(() => {
+    const h = () => setRealFs(fsElement() === tile.current);
+    document.addEventListener("fullscreenchange", h); document.addEventListener("webkitfullscreenchange", h);
+    return () => { document.removeEventListener("fullscreenchange", h); document.removeEventListener("webkitfullscreenchange", h); };
+  }, []);
+  useEffect(() => { if (!pfs) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setPfs(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [pfs]);
   useEffect(() => { const id = setTimeout(() => setHint(false), 7000); return () => clearTimeout(id); }, []);
-  const toggleFs = () => { const el = tile.current; if (!el) return; if (document.fullscreenElement === el) document.exitFullscreen(); else el.requestFullscreen?.().catch(() => {}); };
+  const toggleFs = async () => {
+    const el = tile.current; if (!el) return;
+    if (pfs) { setPfs(false); return; }
+    if (fsElement() === el) { exitFs(); return; }
+    if (!(await enterFs(el))) setPfs(true);
+  };
   const drawing = useRef<{ id: string; sent: number; pts: [number, number][]; line?: boolean } | null>(null);
 
   useEffect(() => {
@@ -196,11 +249,12 @@ export function ScreenTile({ pub, label, ann, offscreen }: { pub: TrackPublicati
   };
 
   return (
-    <div className={`tile screen${offscreen ? " offscreen" : ""}${isFs ? " isfs" : ""}`} ref={tile} onDoubleClick={() => { if (!active) toggleFs(); }}>
+    <div className={`tile screen${offscreen ? " offscreen" : ""}${isFs ? " isfs" : ""}${pfs ? " pfs" : ""}`} ref={tile} onDoubleClick={() => { if (!active) toggleFs(); }}>
       <video ref={video} autoPlay playsInline muted />
       <div className="ann" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, pointerEvents: active ? "auto" : "none", cursor: tool === "pen" ? "crosshair" : tool === "note" ? "text" : "default" }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
         <canvas ref={canvas} style={{ width: "100%", height: "100%" }} />
+        {tags.map((g) => <span key={g.id} className="drawtag" style={{ left: `${g.x * 100}%`, top: `${g.y * 100}%`, borderColor: g.color }}>{g.name}</span>)}
         {ann.notes.map((n) => (
           <div key={n.id} className="note" style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%`, pointerEvents: "auto" }}>
             {n.text}
@@ -212,7 +266,8 @@ export function ScreenTile({ pub, label, ann, offscreen }: { pub: TrackPublicati
       {!offscreen && <button className="fsbtn" onClick={toggleFs} title={isFs ? t("exitFullscreenShare") : t("fullscreenShare")} aria-label={isFs ? t("exitFullscreenShare") : t("fullscreenShare")}>{isFs ? I.fullExit : I.full}<span>{isFs ? t("exitFullscreenShare") : t("fullscreenShare")}</span></button>}
       {!offscreen && hint && !isFs && !active && <div className="fshint">{t("fsHint")}</div>}
       {ann.canDraw && (
-        <div className="annbar">
+        <div className="annbar" ref={barEl} style={barPos ? { left: barPos.x, top: barPos.y } : undefined}>
+          <span className="grip" title={t("moveBar")} onPointerDown={barDown} onPointerMove={barMove} onPointerUp={barUp} onPointerCancel={barUp}>⠿</span>
           <button className={tool === "pen" ? "on" : ""} onClick={() => setTool(tool === "pen" ? "off" : "pen")} title="Shift = straight line">✏ {t("pen")}</button>
           <button className={tool === "note" ? "on" : ""} onClick={() => setTool(tool === "note" ? "off" : "note")}>{t("note")}</button>
           {COLORS.map((c) => <span key={c} className={`sw${c === color ? " sel" : ""}`} style={{ background: c }} onClick={() => setColor(c)} />)}
@@ -220,6 +275,9 @@ export function ScreenTile({ pub, label, ann, offscreen }: { pub: TrackPublicati
           <button onClick={ann.redo} disabled={!ann.canRedo} title="Ctrl+Y" aria-label={t("redo")}>↷</button>
           <button onClick={ann.clearMine}>{t("clearMine")}</button>
           {ann.host && <button className="danger" onClick={() => ann.send({ t: "clear" })}>{t("clearAll")}</button>}
+          {ann.host && recent.filter((u) => ann.drawers.includes(u)).map((u) => (
+            <button key={u} className="drawer" title={t("revokeDraw")} onClick={() => ann.send({ t: "grant", user: u, on: false })}>✏ {names[u] || `#${u}`} ✕</button>
+          ))}
         </div>
       )}
     </div>

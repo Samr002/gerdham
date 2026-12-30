@@ -5,6 +5,7 @@ use rusqlite::params;
 
 pub async fn security_headers(State(s): State<Shared>, req: Request, next: Next) -> Response {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let path = req.uri().path().to_string();
     let mut resp = next.run(req).await;
     let lk = s.cfg.lk_public_url.clone();
     let lk_http = lk.replacen("ws://", "http://", 1).replacen("wss://", "https://", 1);
@@ -12,12 +13,16 @@ pub async fn security_headers(State(s): State<Shared>, req: Request, next: Next)
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
          worker-src 'self' blob:; connect-src 'self' ws://{host} wss://{host} {lk} {lk_http}; frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org; base-uri 'self'; form-action 'self'"
     );
+    let resp_ok = resp.status().is_success();
     let h = resp.headers_mut();
     let mut set = |k: &'static str, v: String| { if let Ok(v) = HeaderValue::from_str(&v) { h.insert(k, v); } };
     set("content-security-policy", csp);
     set("x-content-type-options", "nosniff".into());
     set("referrer-policy", "same-origin".into());
     set("permissions-policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=()".into());
+    // Built files have a hash in their name: browsers may keep them for a year. MediaPipe files keep their names: one week.
+    if resp_ok && path.starts_with("/assets/") { set("cache-control", "public, max-age=31536000, immutable".into()); }
+    else if resp_ok && path.starts_with("/mediapipe/") { set("cache-control", "public, max-age=604800".into()); }
     if s.cfg.secure_cookie { set("strict-transport-security", "max-age=31536000".into()); }
     resp
 }

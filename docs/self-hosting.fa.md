@@ -69,7 +69,7 @@ systemctl enable --now gerdham-livekit gerdham-turn gerdham-api
 
 ## ۵. nginx و HTTPS
 
-فایل `deploy/nginx-gerdham.conf` را به‌عنوان vhost بگذارید، با `certbot --nginx -d meet.example.com` گواهی بگیرید و `deploy/certbot-deploy-hook.sh` را نصب کنید تا coturn گواهی تمدیدشده را بگیرد. مطمئن شوید vhost جاوااسکریپت، CSS و WebAssembly را فشرده می‌کند (gzip) و فایل‌های `/assets/` را مدت طولانی کش می‌کند؛ برنامهٔ وب به‌خاطر LiveKit و فایل‌های محو پس‌زمینه حجیم است.
+فایل `deploy/nginx-gerdham.conf` را به‌عنوان vhost بگذارید، با `certbot --nginx -d meet.example.com` گواهی بگیرید و `deploy/certbot-deploy-hook.sh` را نصب کنید تا coturn گواهی تمدیدشده را بگیرد. خود سرور برنامهٔ وب را فشرده (gzip) می‌دهد (`npm run build` کنار هر فایل نسخهٔ `.gz` می‌نویسد) و برای `/assets/` و `/mediapipe/` کش بلندمدت می‌گذارد؛ پس nginx تنظیم فشرده‌سازی جدا لازم ندارد.
 
 ## ۶. اولین ورود
 
@@ -80,10 +80,11 @@ systemctl enable --now gerdham-livekit gerdham-turn gerdham-api
 نصب‌کننده را در `GERDHAM_DL_DIR` بگذارید و کنارش `version.json` بنویسید:
 
 ```json
-{ "version": "0.2.2", "file": "Gerdham-Setup-0.2.2.exe", "size": 102000000, "sha256": "<hash>" }
+{ "version": "0.3.0", "file": "Gerdham-Setup-0.3.0.exe", "size": 102000000, "sha256": "<hash>",
+  "android": { "version": "0.1.0", "file": "Gerdham-0.1.0.apk", "size": 35089 } }
 ```
 
-صفحهٔ اصلی کارت دانلود نشان می‌دهد. برنامه فقط با سرور شما ارتباط می‌گیرد.
+بخش `android` اختیاری است. صفحهٔ اصلی کارت دانلود نشان می‌دهد (گوشی‌های اندروید اول APK را می‌بینند). برنامه فقط با سرور شما ارتباط می‌گیرد.
 
 ## ۸. ربات تلگرام (اختیاری)
 

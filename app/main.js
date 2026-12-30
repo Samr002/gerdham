@@ -15,6 +15,14 @@ function baseUrl() {
 const BASE = new URL(baseUrl());
 const isOurs = (u) => { try { return new URL(u).origin === BASE.origin; } catch { return false; } };
 
+// gerdham://m/<slug> (from the "Open in app" button on a meeting page) opens that meeting in this window.
+const PROTO = "gerdham";
+if (process.defaultApp) { if (process.argv.length >= 2) app.setAsDefaultProtocolClient(PROTO, process.execPath, [path.resolve(process.argv[1])]); }
+else app.setAsDefaultProtocolClient(PROTO);
+const linkToUrl = (arg) => { const m = /^gerdham:\/\/m\/([A-Za-z0-9_-]{4,64})(?:[\/?#]|$)/i.exec(String(arg || "")); return m ? new URL("/m/" + m[1], BASE).href : null; };
+let pendingUrl = process.argv.map(linkToUrl).find(Boolean) || null;
+function openLink(u) { if (!u) return; if (win) { if (win.isMinimized()) win.restore(); win.focus(); win.loadURL(u); } else pendingUrl = u; }
+
 let win = null;
 let lastState = null; // latest annotations from the meeting page
 
@@ -96,7 +104,7 @@ function createWindow() {
   });
   Menu.setApplicationMenu(null);
   win.once("ready-to-show", () => win.show());
-  win.loadURL(BASE.href);
+  win.loadURL(pendingUrl || BASE.href); pendingUrl = null;
   win.webContents.on("did-fail-load", (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return;
     win.loadFile(path.join(__dirname, "offline.html"), { query: { url: BASE.href, err: desc } });
@@ -112,7 +120,7 @@ ipcMain.on("app:retry", () => { if (win) win.loadURL(BASE.href); });
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on("second-instance", (e, argv) => { const u = (argv || []).map(linkToUrl).find(Boolean); if (u) openLink(u); else if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => { setupSession(); createWindow(); });
   app.on("window-all-closed", () => app.quit());
   // No crash reports, no telemetry, no auto-update: nothing leaves for hosts other than the Gerdham server.

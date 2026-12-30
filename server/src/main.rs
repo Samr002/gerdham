@@ -130,7 +130,7 @@ async fn main() {
     let app = Router::new()
         .nest("/api", api)
         .nest_service("/download", ServeDir::new(env("GERDHAM_DL_DIR", "downloads")))
-        .fallback_service(ServeDir::new(&web_dir).fallback(ServeFile::new(index)))
+        .fallback_service(ServeDir::new(&web_dir).precompressed_gzip().fallback(ServeFile::new(index)))
         .layer(axum::middleware::from_fn_with_state(state.clone(), maintenance::security_headers))
         .with_state(state);
 

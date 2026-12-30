@@ -69,7 +69,7 @@ Install LiveKit server and coturn from their official releases or your distribut
 
 ## 5. nginx and HTTPS
 
-Use `deploy/nginx-gerdham.conf` as a vhost, get a certificate with `certbot --nginx -d meet.example.com`, and install `deploy/certbot-deploy-hook.sh` so coturn gets the renewed certificate. Check that the vhost compresses JavaScript, CSS and WebAssembly (gzip) and caches files under `/assets/` for a long time; the web client is large because of LiveKit and the background blur files.
+Use `deploy/nginx-gerdham.conf` as a vhost, get a certificate with `certbot --nginx -d meet.example.com`, and install `deploy/certbot-deploy-hook.sh` so coturn gets the renewed certificate. The server itself serves the web client gzip-compressed (`npm run build` writes `.gz` copies next to each file) and sets long cache headers for `/assets/` and `/mediapipe/`, so nginx needs no extra compression settings. Keep `proxy_buffering` at its default for `/`.
 
 ## 6. First sign-in
 
@@ -80,10 +80,11 @@ Open `https://meet.example.com`, sign in as the owner, change the password at `/
 Put the installer in `GERDHAM_DL_DIR` and write `version.json` next to it:
 
 ```json
-{ "version": "0.2.2", "file": "Gerdham-Setup-0.2.2.exe", "size": 102000000, "sha256": "<hash>" }
+{ "version": "0.3.0", "file": "Gerdham-Setup-0.3.0.exe", "size": 102000000, "sha256": "<hash>",
+  "android": { "version": "0.1.0", "file": "Gerdham-0.1.0.apk", "size": 35089 } }
 ```
 
-The home page then shows a download card. The app contacts only your server.
+The `android` part is optional. The home page then shows a download card (Android phones get the APK first). The app contacts only your server.
 
 ## 8. Telegram bot (optional)
 

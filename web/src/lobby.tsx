@@ -3,6 +3,9 @@ import { useI18n } from "./i18n";
 import { I } from "./icons";
 import { api, ApiError } from "./api";
 
+/** Windows browser (not the desktop app): offer to open this meeting in the installed Gerdham app (gerdham://m/<slug>). */
+const inBrowserOnWindows = () => !(window as unknown as { gerdhamDesktop?: unknown }).gerdhamDesktop && /Windows/i.test(navigator.userAgent);
+
 /** Pre-join screen: camera preview, mic level, toggles. Camera and mic are released before the call starts. */
 export function Lobby({ slug, title, host, userName, isHost, ended, hasPasscode, scheduledAt, onJoin, onEnd, onHome }: {
   slug: string; title: string; host: string; userName: string; isHost: boolean; ended: boolean; hasPasscode: boolean; scheduledAt: number | null;
@@ -77,6 +80,7 @@ export function Lobby({ slug, title, host, userName, isHost, ended, hasPasscode,
             <button className="primary bigjoin" onClick={() => { phaseCancel.current = false; enter(); }}>{t("join")}</button>
             {msg && <div className="msg err" role="alert">{msg}</div>}
           </>)}
+          {!ended && inBrowserOnWindows() && <a className="openapp" href={`gerdham://m/${slug}`}><span>{t("openInApp")}</span><small>{t("openInAppHint")}</small></a>}
           <div className="shareurl"><input readOnly value={url} onFocus={(e) => e.target.select()} aria-label={t("shareLink")} />
             <button onClick={() => { navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? t("copied") : t("copy")}</button></div>
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>

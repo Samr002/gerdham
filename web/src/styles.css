@@ -373,3 +373,22 @@ button.primary:hover:not(:disabled), .action form button:hover:not(:disabled), .
 
 .dlbtns { display:flex; gap:10px; flex-wrap:wrap; align-items:center; } a.btn.big.alt { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2); box-shadow:none; }
 @media (max-width:640px) { .dlbtns { width:100%; } .dlbtns a { flex:1; justify-content:center; } }
+
+/* Round 5: phones */
+.openapp { display:flex; flex-direction:column; gap:2px; margin-top:10px; padding:11px 14px; border-radius:12px; text-decoration:none; color:#fff; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.18); } .openapp:hover { background:rgba(91,91,214,.3); text-decoration:none; } .openapp span { font-weight:600; } .openapp small { color:#b8bfd8; font-size:.78rem; }
+.tile.screen { touch-action:manipulation; }
+.tile.screen.pfs { position:fixed; inset:0; z-index:50; width:100vw; height:100dvh; max-width:none; border-radius:0; background:#000; flex:none; }
+@media (orientation:landscape) and (max-height:560px) {
+  .stage { padding:4px 6px 0; gap:4px; } .strip { height:56px; } .controls { padding:3px 6px calc(4px + env(safe-area-inset-bottom)); gap:5px; }
+  .controls button .tx { display:none; } .controls button { padding:7px 11px; min-width:0; border-radius:12px; } .controls button .ic svg { width:20px; height:20px; }
+  .controls .morebar button .tx, .controls .reactbar button .tx { display:block; font-size:.6rem; }
+  .fshint { display:none; }
+}
+
+/* Round 6: movable drawing toolbar, who-drew tags */
+.annbar { max-width:calc(100% - 20px); flex-wrap:wrap; }
+.annbar .grip { cursor:grab; touch-action:none; user-select:none; padding:0 4px; color:var(--muted,#9aa3bd); font-size:1.1rem; line-height:1; }
+.annbar .grip:active { cursor:grabbing; }
+.annbar button.drawer { color:var(--amber); border-color:var(--amber); }
+.drawtag { position:absolute; transform:translate(8px,-130%); pointer-events:none; background:rgba(8,10,17,.88); color:#fff; font-size:.78rem; padding:2px 8px; border-radius:8px; border:1.5px solid; white-space:nowrap; animation:tagfade 1.5s ease forwards; z-index:3; }
+@keyframes tagfade { 0%{opacity:0;transform:translate(8px,-100%)} 12%{opacity:1;transform:translate(8px,-130%)} 80%{opacity:1} 100%{opacity:0} }

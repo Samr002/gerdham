@@ -5,7 +5,7 @@ import { api } from "./api";
 import { useI18n } from "./i18n";
 import { assemble, deleteRecording, listUnfinished, RoomRecorder, upload, type RecMeta } from "./recorder";
 import type { Note } from "./annot";
-import { Track, type Room } from "livekit-client";
+import type { Room } from "livekit-client"; // type only: keeps the 400 kB call library out of the home page bundle
 
 function saveBlob(b: Blob, name: string) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -123,7 +123,7 @@ export function RecButton({ room, slug, title, getNotes, onServerStart }: { room
   const mics = () => {
     const out: MediaStreamTrack[] = [];
     for (const p of [room.localParticipant, ...room.remoteParticipants.values()]) {
-      const tr = p.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack; if (tr) out.push(tr);
+      const tr = p.getTrackPublication("microphone" as never)?.track?.mediaStreamTrack; if (tr) out.push(tr);
     }
     return out;
   };

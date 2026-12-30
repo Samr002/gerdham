@@ -147,13 +147,23 @@ function Register() {
   );
 }
 
-type DlInfo = { version: string; file: string; size: number };
+type DlInfo = { version: string; file: string; size: number; android?: { version: string; file: string; size: number } };
 /** Download card for the Windows app (browser) or an update notice (inside the app). The file is served by our own server. */
 function AppDownload() {
   const { t } = useI18n(); const [d, setD] = useState<DlInfo | null>(null);
   const desk = (window as unknown as { gerdhamDesktop?: { version?: string } }).gerdhamDesktop;
   useEffect(() => { fetch("/download/version.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => j?.file && setD(j)).catch(() => {}); }, []);
   if (!d || (desk && desk.version === d.version)) return null;
+  const droid = /Android/i.test(navigator.userAgent) && d.android;
+  if (droid) return (
+    <div className="card dlcard">
+      <div className="grow"><h2>{t("getAndroid")} <span className="ver">v{d.android!.version}</span></h2><p className="hint">{t("androidNote")}</p></div>
+      <div className="dlbtns">
+        <a className="btn big" href={`/download/${d.android!.file}`} download>{t("dlDirect")} · {(d.android!.size / 1048576).toFixed(1)} {t("sizeMb")}</a>
+        <a className="btn big alt" href={`https://github.com/Samr002/gerdham/releases/download/v${d.version}/${d.android!.file}`} target="_blank" rel="noreferrer">{t("dlGithub")}</a>
+      </div>
+    </div>
+  );
   return (
     <div className={`card dlcard${desk ? " upd" : ""}`}>
       <div className="grow"><h2>{desk ? t("newVersionAvail") : t("getApp")} <span className="ver">v{d.version}</span></h2>
@@ -161,6 +171,7 @@ function AppDownload() {
       <div className="dlbtns">
         <a className="btn big" href={`/download/${d.file}`} download>{t("dlDirect")} · {Math.round(d.size / 1048576)} {t("sizeMb")}</a>
         {!desk && <a className="btn big alt" href={`https://github.com/Samr002/gerdham/releases/download/v${d.version}/${d.file}`} target="_blank" rel="noreferrer">{t("dlGithub")}</a>}
+        {!desk && d.android && <a className="btn big alt" href={`/download/${d.android.file}`} download>Android APK · {(d.android.size / 1048576).toFixed(1)} {t("sizeMb")}</a>}
       </div>
     </div>
   );

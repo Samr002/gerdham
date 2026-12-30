@@ -6,7 +6,7 @@
 
 Self-hosted video meetings for up to 20 people. You run the server, you own the data. Everyone draws on a shared screen, the host records, and nothing is loaded from third-party services.
 
-- Windows app: [latest release](https://github.com/Samr002/gerdham/releases/latest)
+- Windows app and Android APK: [latest release](https://github.com/Samr002/gerdham/releases/latest)
 - Run your own server: [docs/self-hosting.md](docs/self-hosting.md)
 - Licence: GNU AGPL-3.0
 
@@ -17,6 +17,7 @@ Self-hosted video meetings for up to 20 people. You run the server, you own the 
 - Pick microphone, camera and speaker; the app follows the system default when a headset is plugged in or out
 - Background blur (runs in the browser), noise suppression toggle, full screen
 - Chat, raised hand, reactions, people panel, mute all
+- Android app (one APK for phones and tablets, Android 7 or newer, no Google services); iPhone uses the browser
 - Phone and desktop layouts, English (left to right) and Persian (right to left)
 - Calls connect through restrictive networks: UDP, ICE over TCP, and TURN over TLS on port 5349
 
@@ -24,6 +25,7 @@ Self-hosted video meetings for up to 20 people. You run the server, you own the 
 - Everyone can write notes and draw on a shared screen, if the host allows it
 - Late joiners see the existing drawing
 - A shared whiteboard
+- The drawing toolbar can be dragged; a name tag appears for a moment at the start of other people's strokes, and the host can stop someone's drawing access with one click
 - Windows app: other people's drawings appear directly on the sharer's desktop in a click-through overlay that is not captured in the shared video
 - Shared screen can go full screen with a button or a double click
 
@@ -63,7 +65,7 @@ cargo run                                 # http://127.0.0.1:8080 serves API and
 
 For calls you also need a LiveKit server. `dev/run-dev.ps1` starts one in development mode next to the API (download the LiveKit binary into `dev/livekit/` first). Web development with hot reload: `cd web; npm run dev`, which proxies `/api` to port 8080.
 
-Windows app: see [app/README.md](app/README.md). `npm run dist` in `app/` builds the installer.
+Windows app: see [app/README.md](app/README.md). `npm run dist` in `app/` builds the installer. Android app: see [android/README.md](android/README.md).
 
 ## Documentation
 

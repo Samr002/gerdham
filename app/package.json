@@ -1,6 +1,6 @@
 {
   "name": "gerdham-desktop",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Gerdham desktop app: the meeting client plus a click-through drawing overlay on the shared screen",
@@ -41,6 +41,14 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico"
-    }
+    },
+    "protocols": [
+      {
+        "name": "Gerdham meeting link",
+        "schemes": [
+          "gerdham"
+        ]
+      }
+    ]
   }
 }

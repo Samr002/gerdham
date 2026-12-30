@@ -106,7 +106,7 @@ function Mock() {
           <svg className="mpen" viewBox="0 0 400 220" preserveAspectRatio="none"><path className="p1" d="M40 150 C 90 90, 140 190, 200 120 S 300 70, 360 110" /><path className="p2" d="M60 60 C 110 30, 170 40, 230 55" /><circle className="p3" cx="300" cy="170" r="26" /></svg>
           <span className="mtag t1">Sara</span><span className="mtag t2">Reza</span>
         </div>
-        <div className="mstrip">{names.map((n, i) => <div key={n} className={`mt m${i}${i === 1 ? " sp" : ""}`}><span>{n[0]}</span></div>)}</div>
+        <div className="mstrip">{names.map((n, i) => <div key={n} className={`mk m${i}${i === 1 ? " sp" : ""}`}><span>{n[0]}</span></div>)}</div>
       </div>
     </div>
   );

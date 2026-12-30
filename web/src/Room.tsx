@@ -16,7 +16,7 @@ import { useMeetData } from "./meetdata";
 import { ChatPanel, PeoplePanel } from "./panels";
 import { ScribeUploader } from "./scribe";
 
-function VideoEl({ pub, muted }: { pub: TrackPublication; muted?: boolean }) {
+function VideoEl({ pub, muted, mirror }: { pub: TrackPublication; muted?: boolean; mirror?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const el = ref.current, tr = pub.track;
@@ -24,7 +24,8 @@ function VideoEl({ pub, muted }: { pub: TrackPublication; muted?: boolean }) {
     tr.attach(el);
     return () => { tr.detach(el); };
   }, [pub, pub.track]);
-  return <video ref={ref} autoPlay playsInline muted={muted} />;
+  const back = (pub.track?.mediaStreamTrack?.getSettings?.().facingMode) === "environment";
+  return <video ref={ref} autoPlay playsInline muted={muted} className={mirror && !back ? "mirror" : undefined} />;
 }
 
 function AudioEl({ pub }: { pub: TrackPublication }) {
@@ -45,7 +46,7 @@ function Tile({ p, speaking, hand, pinned, onPin }: { p: Participant; speaking: 
   const q = String(p.connectionQuality); const bars = q === "excellent" ? 3 : q === "good" ? 2 : q === "poor" ? 1 : q === "lost" ? 0 : -1;
   return (
     <div className={`tile${speaking ? " speaking" : ""}`} onDoubleClick={onPin}>
-      {showVideo ? <VideoEl pub={cam!} muted={p.isLocal} /> : <PAv p={p} />}
+      {showVideo ? <VideoEl pub={cam!} muted={p.isLocal} mirror={p.isLocal} /> : <PAv p={p} />}
       {!p.isLocal && mic?.track && <AudioEl pub={mic} />}
       {hand && <div className="handbadge">✋</div>}
       {bars >= 0 && <div className={`qual q${bars}`} title={q}><i /><i /><i /></div>}

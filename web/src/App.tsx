@@ -18,21 +18,24 @@ export const useAuth = () => useContext(AuthCtx);
 
 function Shell({ children }: { children: ReactNode }) {
   const { t, lang, setLang } = useI18n();
-  const { user, setUser } = useAuth();
-  if (/^\/(tg|egress)/.test(useLocation().pathname)) return <>{children}</>;
+  const { user, setUser } = useAuth(); const [prof, setProf] = useState(false);
+  const openProf = useRef(() => setProf(true)).current;
+  const hidden = /^\/(tg|egress)/.test(useLocation().pathname);
+  if (hidden) return <>{children}</>;
   return (
-    <>
+    <ProfileCtx.Provider value={{ open: openProf }}>
       <header className="top">
         <Link to="/" className="brand"><img src="/gerdham-icon.svg" alt="" /><span>{t("appName")}</span></Link>
         <span className="sp" />
         {!user && <nav className="pubnav"><a href="/#features">{t("navFeatures")}</a><a href="/#download">{t("navDownload")}</a><a href={GITHUB} target="_blank" rel="noreferrer">GitHub</a></nav>}
-        {user && <Link to="/account" className="userchip"><span className="ava">{user.av ? <img src={`/api/avatars/${user.id}?v=${user.av}`} alt="" /> : user.name.slice(0, 1).toUpperCase()}</span>{user.name}</Link>}
+        {user && <button type="button" onClick={openProf} className="userchip"><span className="ava">{user.av ? <img src={`/api/avatars/${user.id}?v=${user.av}`} alt="" /> : user.name.slice(0, 1).toUpperCase()}</span>{user.name}</button>}
         {user?.role === "owner" && <Link to="/admin">{t("admin")}</Link>}
         <button className="lang" onClick={() => setLang(lang === "en" ? "fa" : "en")}>{lang === "en" ? "فارسی" : "English"}</button>
         {user && <button className="sm" onClick={async () => { await api.logout(); setUser(null); }}>{t("logout")}</button>}
       </header>
       {children}
-    </>
+      {user && prof && <ProfileModal onClose={() => setProf(false)} />}
+    </ProfileCtx.Provider>
   );
 }
 
@@ -66,8 +69,13 @@ export function useSubmit(fn: () => Promise<void>) {
   return { busy, error, submit };
 }
 
-function Account() {
-  const { t } = useI18n(); const { user, setUser } = useAuth();
+const ProfileCtx = createContext<{ open: () => void }>({ open: () => {} });
+const useProfile = () => useContext(ProfileCtx);
+function AccountRoute() { const { open } = useProfile(); useEffect(() => { open(); }, []); return <Navigate to="/" replace />; }
+
+function ProfileModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n(); const { user, setUser } = useAuth(); const [tab, setTab] = useState<"profile" | "email" | "pw">("profile");
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); document.body.style.overflow = "hidden"; return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ""; }; }, [onClose]);
   const [name, setName] = useState(user?.name ?? ""); const [nameOk, setNameOk] = useState(false);
   const [email, setEmail] = useState(user?.email ?? ""); const [emPw, setEmPw] = useState(""); const [emOk, setEmOk] = useState(false);
   const [cur, setCur] = useState(""); const [nw, setNw] = useState(""); const [pwOk, setPwOk] = useState(false);
@@ -76,7 +84,7 @@ function Account() {
   const nameS = useSubmit(async () => { setNameOk(false); const r = await api.updateProfile(name); setUser(r.user); setNameOk(true); });
   const emailS = useSubmit(async () => { setEmOk(false); const r = await api.changeEmail(emPw, email); setUser(r.user); setEmPw(""); setEmOk(true); });
   const pwS = useSubmit(async () => { setPwOk(false); await api.changePassword(cur, nw); setCur(""); setNw(""); setPwOk(true); });
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return null;
   const pick = async (f?: File) => {
     if (!f) return; setAvErr(""); setAvBusy(true);
     try {
@@ -86,8 +94,10 @@ function Account() {
   };
   const remove = async () => { setAvBusy(true); try { await api.removeAvatar(); setUser({ ...user, av: 0 }); } catch { setAvErr(t("avatarFail")); } finally { setAvBusy(false); } };
   return (
-    <main className="account">
-      <div className="card">
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal account" role="dialog" aria-modal="true">
+      <button type="button" className="modal-x" onClick={onClose} aria-label="Close">×</button>
+      <div className="acc-top">
         <div className="acc-head">
           <div className="acc-ava">{user.av ? <img src={`/api/avatars/${user.id}?v=${user.av}`} alt="" /> : user.name.slice(0, 1).toUpperCase()}</div>
           <div className="who"><b dir="auto">{user.name}</b><span dir="ltr">{user.email}</span>
@@ -101,27 +111,35 @@ function Account() {
         <p className="sub" style={{ marginTop: 10 }}>{t("avatarHint")}</p>
         {avErr && <div className="err">{avErr}</div>}
       </div>
-      <form className="card" onSubmit={nameS.submit}>
-        <h2>{t("displayName")}</h2><p className="sub">{t("displayNameSub")}</p>
+      <div className="tabs" role="tablist">
+        <button type="button" className={tab === "profile" ? "on" : ""} onClick={() => setTab("profile")}>{t("displayName")}</button>
+        <button type="button" className={tab === "email" ? "on" : ""} onClick={() => setTab("email")}>{t("email")}</button>
+        <button type="button" className={tab === "pw" ? "on" : ""} onClick={() => setTab("pw")}>{t("changePw")}</button>
+      </div>
+      <div className="acc-body" key={tab}>
+      {tab === "profile" && <form onSubmit={nameS.submit}>
+        <p className="sub">{t("displayNameSub")}</p>
         <Field label={t("nameField")} value={name} onChange={(v) => { setName(v); setNameOk(false); }} autoComplete="name" />
         {nameS.error && <div className="err">{nameS.error}</div>}{nameOk && <div className="okmsg">{t("saved")}</div>}
         <button className="primary" disabled={nameS.busy || !name.trim() || name.trim() === user.name}>{t("save")}</button>
-      </form>
-      <form className="card" onSubmit={emailS.submit}>
-        <h2>{t("changeEmail")}</h2><p className="sub">{t("changeEmailSub")}</p>
+      </form>}
+      {tab === "email" && <form onSubmit={emailS.submit}>
+        <p className="sub">{t("changeEmailSub")}</p>
         <Field label={t("email")} type="email" value={email} onChange={(v) => { setEmail(v); setEmOk(false); }} autoComplete="email" />
         <Field label={t("currentPw")} type="password" value={emPw} onChange={setEmPw} autoComplete="current-password" />
         {emailS.error && <div className="err">{emailS.error}</div>}{emOk && <div className="okmsg">{t("emailChanged")}</div>}
         <button className="primary" disabled={emailS.busy || email.trim().toLowerCase() === user.email}>{t("changeEmail")}</button>
-      </form>
-      <form className="card" onSubmit={pwS.submit}>
-        <h2>{t("changePw")}</h2><p className="sub">{t("changePwSub")}</p>
+      </form>}
+      {tab === "pw" && <form onSubmit={pwS.submit}>
+        <p className="sub">{t("changePwSub")}</p>
         <Field label={t("currentPw")} type="password" value={cur} onChange={setCur} autoComplete="current-password" />
         <Field label={t("newPw")} type="password" value={nw} onChange={setNw} autoComplete="new-password" />
         {pwS.error && <div className="err">{pwS.error}</div>}{pwOk && <div className="okmsg">{t("pwChanged")}</div>}
         <button className="primary" disabled={pwS.busy}>{t("changePw")}</button>
-      </form>
-    </main>
+      </form>}
+      </div>
+    </div>
+    </div>
   );
 }
 
@@ -230,7 +248,7 @@ function parseMeetingRef(v: string): string | null {
 }
 
 function Home() {
-  const { t } = useI18n(); const { user } = useAuth(); const nav = useNavigate();
+  const { t } = useI18n(); const { user } = useAuth(); const nav = useNavigate(); const { open: openProfile } = useProfile(); const [filt, setFilt] = useState<"all" | "live" | "ended">("all");
   const [title, setTitle] = useState(""); const [when, setWhen] = useState(""); const [code, setCode] = useState(""); const [codeErr, setCodeErr] = useState(false);
   const { rows } = useList(() => api.meetings().then((r) => r.meetings));
   const [copied, setCopied] = useState("");
@@ -248,7 +266,7 @@ function Home() {
           <div><b>{rows.filter((m) => !m.ended).length}</b><span>{t("activeNow")}</span></div>
           <div><b>{rows.length}</b><span>{t("allMeetings")}</span></div>
         </div>
-        <Link to="/account" className="btn ghost dh-edit">{t("editProfile")}</Link>
+        <button type="button" onClick={openProfile} className="btn ghost dh-edit">{t("editProfile")}</button>
       </div>
       <div className="actions">
         <div className="card action">
@@ -271,18 +289,20 @@ function Home() {
       </div>
       <RecordingsHome />
       <NotesHome />
-      <div className="sec"><h2>{t("yourMeetings")}</h2><span className="count">{rows.length}</span></div>
-      {rows.length === 0 ? <div className="empty">{t("noMeetingsYet")}</div> : (
-        <div className="mlist">{rows.map((m) => (
-          <div key={m.slug} className={`mrow${m.ended ? " ended" : ""}`}>
-            <div className="mic">{m.title.slice(0, 1).toUpperCase()}</div>
-            <div className="grow"><div className="mt" dir="auto">{m.title}</div><div className="ms">{m.ended ? t("ended") : m.scheduled_at ? `🗓 ${new Date(m.scheduled_at * 1000).toLocaleString()}` : new Date(m.created_at * 1000).toLocaleString()}</div></div>
+      <div className="sec"><h2>{t("yourMeetings")}</h2>
+        <div className="seg">{(["all", "live", "ended"] as const).map((f) => <button key={f} type="button" className={filt === f ? "on" : ""} onClick={() => setFilt(f)}>{t(f === "all" ? "flt_all" : f === "live" ? "flt_live" : "flt_ended")}<i>{f === "all" ? rows.length : rows.filter((m) => (f === "ended") === !!m.ended).length}</i></button>)}</div></div>
+      {(() => { const list = rows.filter((m) => filt === "all" || (filt === "ended") === !!m.ended); return list.length === 0 ? <div className="empty">{t("noMeetingsYet")}</div> : (
+        <div className="mgrid">{list.map((m) => { const sched = !m.ended && m.scheduled_at && m.scheduled_at * 1000 > Date.now(); return (
+          <div key={m.slug} className={`mcard${m.ended ? " ended" : ""}`}>
+            <div className="mc-top"><div className="mic">{m.title.slice(0, 1).toUpperCase()}</div>
+              <span className={`pill ${m.ended ? "off" : sched ? "soon" : "live"}`}>{m.ended ? t("ended") : sched ? t("flt_sched") : t("flt_open")}</span></div>
+            <div className="mt" dir="auto">{m.title}</div>
+            <div className="ms">{sched ? `🗓 ${new Date(m.scheduled_at! * 1000).toLocaleString()}` : new Date(m.created_at * 1000).toLocaleString()}</div>
             <div className="mact">
               <button className="sm" onClick={() => { navigator.clipboard?.writeText(`${location.origin}/m/${m.slug}`); setCopied(m.slug); setTimeout(() => setCopied(""), 1500); }}>{copied === m.slug ? t("copied") : t("copyLink")}</button>
               <Link className="btn" to={`/m/${m.slug}`}>{m.ended ? t("open") : t("join")}</Link>
             </div>
-          </div>))}
-        </div>)}
+          </div>); })}</div>); })()}
       <div className="sec" id="download"><h2>{t("getGerdham")}</h2><a className="ghlink" href={GITHUB} target="_blank" rel="noreferrer">GitHub ↗</a></div>
       <AppDownload />
       <DownloadCards compact />
@@ -399,7 +419,7 @@ export function App() {
           <Route path="/register" element={<Register />} />
           <Route path="/m/:slug" element={<Meeting />} />
           <Route path="/admin" element={<Admin />} />
-          <Route path="/account" element={<Account />} />
+          <Route path="/account" element={<AccountRoute />} />
           <Route path="/tg" element={<TgApp />} />
           <Route path="/egress/:slug/:rec" element={<EgressPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

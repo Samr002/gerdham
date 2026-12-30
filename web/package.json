@@ -1,7 +1,6 @@
 {
   "name": "gerdham-web",
   "private": true,
-  "license": "AGPL-3.0-only",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -11,6 +10,7 @@
   },
   "dependencies": {
     "@livekit/track-processors": "^0.9.1",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "livekit-client": "^2.26.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Room, RoomEvent, Track, VideoPresets, type Participant, type TrackPublication } from "livekit-client";
+import { Room, RoomEvent, Track, VideoPresets, ScreenSharePresets, type Participant, type TrackPublication } from "livekit-client";
 import { api, type MeetingInfo } from "./api";
 import { Whiteboard } from "./whiteboard";
 import { applyBlur, setNoiseSuppression } from "./blur";
+import { applyDenoise } from "./denoise";
 import { useI18n } from "./i18n";
 import { ScreenTile, useAnnotations } from "./annot";
 import { RecButton } from "./rec";
@@ -12,6 +13,7 @@ import { canFullscreen, enterFs, exitFs, fsElement } from "./fs";
 import { BY_EMOJI, I } from "./icons";
 import { useMeetData } from "./meetdata";
 import { ChatPanel, PeoplePanel } from "./panels";
+import { ScribeUploader } from "./scribe";
 
 function VideoEl({ pub, muted }: { pub: TrackPublication; muted?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -94,6 +96,8 @@ function Btn({ icon, label, badge, ...rest }: { icon: string; label: string; bad
   return <button {...rest} title={label} aria-label={label}><span className="ic">{BY_EMOJI[icon] ?? icon}{badge ? <em className="bdg">{badge > 9 ? "9+" : badge}</em> : null}</span><span className="tx">{label}</span></button>;
 }
 
+// Shared screen: full HD, detail over smoothness (text stays readable).
+const SHARE_OPTS = { contentHint: "detail" as const, resolution: ScreenSharePresets.h1080fps30.resolution };
 const IOS = typeof navigator !== "undefined" && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
 export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = true, passcode = "", canEnd = false }: { slug: string; title: string; onLeave: () => void; startMic?: boolean; startCam?: boolean; passcode?: string; canEnd?: boolean }) {
@@ -102,9 +106,10 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     // pauseVideoInBackground off: a host who shares another window has this tab hidden but must still record everyone's video.
     adaptiveStream: { pauseVideoInBackground: false }, dynacast: true,
     audioCaptureDefaults: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
-    publishDefaults: { simulcast: true },
+    // Picture quality: 720p camera (phones 360p) at a higher bitrate; screen shares keep full resolution (sharp text) and drop frames first when the network is short.
+    publishDefaults: { simulcast: true, videoEncoding: (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? VideoPresets.h360 : VideoPresets.h720).encoding, screenShareEncoding: ScreenSharePresets.h1080fps30.encoding, degradationPreference: "maintain-resolution", dtx: true, red: true, audioPreset: { maxBitrate: 40_000 } },
     // Phones: 360p capture is plenty for a tile and saves battery, heat and uplink.
-    videoCaptureDefaults: { resolution: (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? VideoPresets.h360 : VideoPresets.h540).resolution },
+    videoCaptureDefaults: { resolution: (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? VideoPresets.h360 : VideoPresets.h720).resolution },
   }));
   const [, force] = useState(0);
   const [error, setError] = useState("");
@@ -131,12 +136,28 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
   const md = useMeetData(room, connected);
   const [info, setInfo] = useState<MeetingInfo | null>(null);
   const [secOpen, setSecOpen] = useState(false);
-  const [blur, setBlur] = useState(false); const [fxMsg, setFxMsg] = useState(""); const [noise, setNoise] = useState(true);
+  const [blur, setBlur] = useState(false); const [fxMsg, setFxMsg] = useState(""); const [noise, setNoise] = useState(true); const [aiNoise, setAiNoise] = useState(true);
   const [pcDraft, setPcDraft] = useState(""); const [saved, setSaved] = useState(false);
   useEffect(() => { md.setChatOpen(side === "chat"); }, [side]); // eslint-disable-line react-hooks/exhaustive-deps
   const annRef = useRef(ann); annRef.current = ann;
   const rerender = () => force((n) => n + 1);
   const isMod = ann.host;
+  // Meeting notes: while the server says notes are on, my own microphone is sent for transcription (unless I leave myself out).
+  const [inNotes, setInNotes] = useState(true); const [notesEnabled, setNotesEnabled] = useState(false); const [askLang, setAskLang] = useState(false);
+  useEffect(() => { setInNotes(true); }, [ann.scribe]);
+  useEffect(() => { if (connected && isMod) api.notes().then((r) => setNotesEnabled(r.enabled)).catch(() => {}); }, [connected, isMod]);
+  useEffect(() => {
+    if (!connected || !ann.scribe || !inNotes) return;
+    let up: ScribeUploader | null = null;
+    try { up = new ScribeUploader(room, ann.scribe); } catch { /* browser cannot record */ }
+    return () => { up?.stop(); };
+  }, [connected, ann.scribe, inNotes, room]);
+  // AI noise removal follows the published mic (it is re-applied when the mic track is created again).
+  const micSid = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.trackSid;
+  useEffect(() => {
+    if (!connected || !micSid) return;
+    applyDenoise(room, aiNoise).then((ok) => { if (!ok && aiNoise) setAiNoise(false); });
+  }, [connected, micSid, aiNoise]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadInfo = () => api.meeting(slug).then(setInfo).catch(() => {});
   useEffect(() => {
     if (!connected || !isMod) return;
@@ -273,14 +294,14 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
     if (!connected) return;
     if (!canShare) { alert(t("noShareMobile")); return; }
     if (!sharing && !desk) openPip();
-    await lp.setScreenShareEnabled(!sharing).catch(() => {});
+    await lp.setScreenShareEnabled(!sharing, SHARE_OPTS).catch(() => {});
     if (desk && !sharing) { const ws = desk.shareKind?.() === "window"; setWinShare(ws); if (ws) openPip(); } else if (sharing) setWinShare(false);
     rerender();
   };
   // Change what is shared (another window or screen) without leaving the meeting.
   const switchShare = async () => {
     await lp.setScreenShareEnabled(false).catch(() => {});
-    const ok = await lp.setScreenShareEnabled(true).then(() => true, () => false);
+    const ok = await lp.setScreenShareEnabled(true, SHARE_OPTS).then(() => true, () => false);
     if (desk) { const ws = ok && desk.shareKind?.() === "window"; setWinShare(ws); if (ws) openPip(); }
     rerender();
   };
@@ -349,7 +370,8 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
           <h2>{t("settings")}</h2>
           <p className="hint">{t("shortcuts")}</p>
           <label className="chk"><input type="checkbox" checked={blur} onChange={(e) => setBlur(e.target.checked)} />{t("blur")}</label>
-          <label className="chk"><input type="checkbox" checked={noise} onChange={(e) => { setNoise(e.target.checked); setNoiseSuppression(room, e.target.checked); }} />{t("noiseSup")}</label>
+          <label className="chk"><input type="checkbox" checked={aiNoise} onChange={(e) => setAiNoise(e.target.checked)} />{t("aiNoise")}</label>
+          <label className="chk"><input type="checkbox" checked={noise} disabled={aiNoise} onChange={(e) => { setNoise(e.target.checked); setNoiseSuppression(room, e.target.checked); }} />{t("noiseSup")}</label>
           {fxMsg && <p className="hint">{fxMsg}</p>}
           <label>{t("microphone")}</label>
           <select value={room.getActiveDevice("audioinput") ?? "default"} onChange={(e) => { picked.current.audioinput = true; room.switchActiveDevice("audioinput", e.target.value).then(rerender); }}>
@@ -389,6 +411,16 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
             <button className="sm" onClick={() => api.meetingSettings(slug, { passcode: pcDraft }).then(() => { setSaved(true); loadInfo(); })}>{saved ? t("saved") : t("save")}</button></div>
           {info?.passcode ? <p className="hint">{t("passcode")}: <b>{info.passcode}</b></p> : null}
         </div>)}
+      {ann.scribe && (
+        <div className="scribepill"><i className="recdot" /><b>{t("notesOn")}</b><span>{inNotes ? t("notesYouIn") : t("notesYouOut")}</span>
+          <button className="sm" onClick={() => setInNotes(!inNotes)}>{inNotes ? t("notesLeaveMeOut") : t("notesIncludeMe")}</button></div>)}
+      {askLang && (
+        <div className="perm card">
+          <h2>{t("notesStart")}</h2><p className="hint">{t("notesAsk")}</p>
+          <div className="row"><button className="gradbtn" onClick={() => { setAskLang(false); api.notesStart(slug, "fa").catch(() => {}); }}>فارسی</button>
+            <button className="gradbtn" onClick={() => { setAskLang(false); api.notesStart(slug, "en").catch(() => {}); }}>English</button>
+            <button onClick={() => setAskLang(false)}>{t("close")}</button></div>
+        </div>)}
       {lost && <div className="msg err" style={{ textAlign: "center", padding: 8 }}>{t("callEnded")}</div>}
       {pip && createPortal(<div className="pipwrap">{winShare && localShare ? <ScreenTile pub={localShare} label={t("sharingWindowNow")} ann={ann} names={names} offscreen={false} /> : <DrawingsBoard ann={ann} names={names} track={localShare?.track?.mediaStreamTrack} />}</div>, pip.document.body)}
       <div className="controls">
@@ -409,6 +441,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
               <Btn icon="✋" label={myHand ? t("lowerHand") : t("raiseHand")} className={myHand ? "on" : ""} disabled={!connected} onClick={md.toggleHand} />
               {shares.length === 0 && <Btn icon="▦" label={view === "gallery" ? t("speakerView") : t("galleryView")} onClick={() => setView(view === "gallery" ? "speaker" : "gallery")} />}
               <Btn icon="🧾" label={t("whiteboard")} className={md.wb.open ? "on" : ""} disabled={!connected} onClick={() => md.wbSet(!md.wb.open)} />
+              {isMod && notesEnabled && <Btn icon="📝" label={ann.scribe ? t("notesStop") : t("notesStart")} className={ann.scribe ? "on" : ""} disabled={!connected} onClick={() => { if (ann.scribe) api.notesStop(slug).catch(() => {}); else setAskLang(true); }} />}
               {isMod && <Btn icon="🔒" label={t("security")} className={secOpen ? "on" : ""} badge={info?.waiting?.length || undefined} onClick={() => { setSecOpen(!secOpen); setSettings(false); }} />}
               <Btn icon="⚙️" label={t("settings")} className={settings ? "on" : ""} onClick={() => { setSettings(!settings); setSecOpen(false); }} />
               {canFullscreen() && <Btn icon="⛶" label={t("fullscreen")} onClick={() => (fsElement() ? exitFs() : box.current && enterFs(box.current))} />}

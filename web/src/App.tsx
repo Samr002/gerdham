@@ -4,6 +4,7 @@ import { api, ApiError, type User } from "./api";
 import { useI18n } from "./i18n";
 const MeetingRoom = lazy(() => import("./Room").then((m) => ({ default: m.MeetingRoom })));
 import { RecordingsHome } from "./rec";
+import { NotesHome } from "./notes";
 const TgApp = lazy(() => import("./tgapp").then((m) => ({ default: m.TgApp })));
 const EgressPage = lazy(() => import("./egress").then((m) => ({ default: m.EgressPage })));
 import { Lobby } from "./lobby";
@@ -215,6 +216,7 @@ function Home() {
         </div>
       </div>
       <RecordingsHome />
+      <NotesHome />
       <AppDownload />
       <div className="sec"><h2>{t("yourMeetings")}</h2><span className="count">{rows.length}</span></div>
       {rows.length === 0 ? <div className="empty">{t("noMeetingsYet")}</div> : (

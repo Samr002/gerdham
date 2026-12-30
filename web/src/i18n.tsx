@@ -2,6 +2,11 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 
 // English UI, Persian translation. Layout stays LTR in both languages (by design).
 const en = {
+  aiNoise: "AI noise removal (fans, typing, street)",
+  notesTitle: "Meeting notes", notesEmpty: "No meeting notes yet.", notesOpen: "Open", notesReady: "Ready", notesOn: "Notes on", notesProcessing: "Writing the notes…", notesFailed: "Failed",
+  notesNoSpeech: "No speech was found.", copyText: "Copy text", notesStart: "Meeting notes", notesStop: "Stop notes",
+  notesAsk: "Which language is the meeting in? Everyone's own microphone is transcribed on the server; the sound is deleted afterwards.",
+  notesYouIn: "Your voice is included.", notesYouOut: "You are left out.", notesLeaveMeOut: "Leave me out", notesIncludeMe: "Include me",
   recDisk: "Server storage is full, so a new recording cannot start. Old files are deleted automatically.",
   recServerNote: "Recording stopped. The file appears in your recordings list with a link in a moment.", recBusy: "Recording capacity is full; try again shortly.", recFail: "Could not start recording.",
   sharingNote: "You are sharing your screen. Only drawings and notes show here (no endless mirror).", floatBoard: "Floating window",
@@ -63,6 +68,11 @@ const en = {
   "err.error": "Something went wrong.",
 };
 const fa: typeof en = {
+  aiNoise: "حذف نویز با هوش مصنوعی (فن، تایپ، خیابان)",
+  notesTitle: "یادداشت جلسه", notesEmpty: "هنوز یادداشتی نیست.", notesOpen: "باز کردن", notesReady: "آماده", notesOn: "یادداشت روشن است", notesProcessing: "در حال نوشتن یادداشت…", notesFailed: "ناموفق",
+  notesNoSpeech: "گفتاری پیدا نشد.", copyText: "کپی متن", notesStart: "یادداشت جلسه", notesStop: "توقف یادداشت",
+  notesAsk: "جلسه به چه زبانی است؟ صدای میکروفون هر نفر روی سرور به متن تبدیل می‌شود و بعد صدا پاک می‌شود.",
+  notesYouIn: "صدای شما ثبت می‌شود.", notesYouOut: "شما کنار گذاشته شده‌اید.", notesLeaveMeOut: "مرا کنار بگذار", notesIncludeMe: "مرا اضافه کن",
   recDisk: "فضای ذخیره‌سازی سرور پر است؛ ضبط جدید شروع نمی‌شود. فایل‌های قدیمی خودکار پاک می‌شوند.",
   recServerNote: "ضبط تمام شد؛ فایل چند لحظهٔ دیگر در فهرست ضبط‌ها با لینک دانلود ظاهر می‌شود.", recBusy: "ظرفیت ضبط پر است؛ کمی بعد دوباره امتحان کنید.", recFail: "ضبط شروع نشد.",
   sharingNote: "صفحه‌تان در حال اشتراک است؛ فقط نقاشی‌ها و یادداشت‌ها اینجا دیده می‌شوند (بدون آینهٔ بی‌نهایت).", floatBoard: "پنجرهٔ شناور",

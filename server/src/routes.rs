@@ -449,7 +449,7 @@ pub async fn meetings_list(State(s): State<Shared>, h: HeaderMap) -> R {
     Ok(Json(json!({ "meetings": rows })))
 }
 /// Role of `u` in the meeting: (is_main_host, is_moderator). Moderator = host, owner or co-host.
-fn roles(c: &Connection, slug: &str, host_id: i64, u: &User) -> (bool, bool) {
+pub fn roles(c: &Connection, slug: &str, host_id: i64, u: &User) -> (bool, bool) {
     let main = host_id == u.id || u.role == "owner";
     let co: i64 = c.query_row("SELECT COUNT(*) FROM meeting_cohosts WHERE slug=? AND user_id=?", params![slug, u.id], |r| r.get(0)).unwrap_or(0);
     (main, main || co > 0)
@@ -482,6 +482,7 @@ pub async fn meeting_end(State(s): State<Shared>, h: HeaderMap, Path(slug): Path
         if n == 0 { return Err(err(StatusCode::NOT_FOUND, "not_found")); }
     }
     crate::egress::stop_for_meeting(&s, &slug).await;
+    crate::notes::stop_for_meeting(&s, &slug);
     crate::ws::close_room(&s, &slug);
     // Kick everyone out of the LiveKit room too (best effort).
     let url = s.cfg.lk_url.replacen("ws://", "http://", 1).replacen("wss://", "https://", 1);

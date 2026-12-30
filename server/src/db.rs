@@ -53,5 +53,8 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     let _ = c.execute("ALTER TABLE meetings ADD COLUMN scheduled_at INTEGER", []);
     let _ = c.execute("CREATE TABLE IF NOT EXISTS meeting_cohosts(slug TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(slug,user_id))", []);
     let _ = c.execute("CREATE TABLE IF NOT EXISTS meeting_admits(slug TEXT NOT NULL, user_id INTEGER NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(slug,user_id))", []);
+    // Meeting notes (transcripts). Audio of each speaker is uploaded by their own browser while notes are on, transcribed, then deleted.
+    let _ = c.execute("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, slug TEXT NOT NULL, title TEXT NOT NULL, started_by INTEGER NOT NULL, started_at INTEGER NOT NULL, started_ms INTEGER NOT NULL, stopped_at INTEGER, status TEXT NOT NULL DEFAULT 'recording', lang TEXT NOT NULL DEFAULT 'fa', segments TEXT, error TEXT)", []);
+    let _ = c.execute("CREATE TABLE IF NOT EXISTS note_tracks(note_id TEXT NOT NULL, user_id INTEGER NOT NULL, part TEXT NOT NULL, name TEXT NOT NULL, start_ms INTEGER NOT NULL, next_seq INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(note_id,user_id,part))", []);
     Ok(c)
 }

@@ -58,6 +58,7 @@ pub async fn handler(State(s): State<Shared>, h: HeaderMap, Path(slug): Path<Str
 }
 
 async fn run(s: Shared, slug: String, uid: i64, is_host: bool, sock: WebSocket) {
+    let scribe = crate::notes::active_note(&s, &slug);
     let (mut sink, mut stream) = sock.split();
     let (tx, mut rx) = unbounded_channel::<String>();
     let cid = {
@@ -66,7 +67,7 @@ async fn run(s: Shared, slug: String, uid: i64, is_host: bool, sock: WebSocket) 
         r.next_client += 1;
         let cid = r.next_client;
         r.clients.insert(cid, (uid, tx.clone()));
-        let snap = json!({"t":"snapshot","you":uid,"host":is_host,"drawers":drawers_json(r),
+        let snap = json!({"t":"snapshot","you":uid,"host":is_host,"drawers":drawers_json(r),"scribe":scribe,
             "strokes": r.strokes.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), "notes": r.notes.values().cloned().collect::<Vec<_>>()});
         let _ = tx.send(snap.to_string());
         cid
@@ -168,4 +169,10 @@ pub fn kick_user(s: &Shared, slug: &str, uid: i64) {
         let d = drawers_json(r);
         broadcast(r, &json!({"t":"perm","drawers":d}), None);
     }
+}
+
+/// Meeting notes switched on/off: every client in the room is told (so they start/stop sending their own mic audio and show the notice).
+pub fn set_scribe(s: &Shared, slug: &str, id: Option<String>) {
+    let rooms = s.rooms.lock().unwrap();
+    if let Some(r) = rooms.get(slug) { broadcast(r, &json!({"t":"scribe","id":id}), None); }
 }

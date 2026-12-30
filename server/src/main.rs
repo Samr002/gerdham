@@ -3,6 +3,7 @@ mod routes;
 mod maintenance;
 mod recordings;
 mod egress;
+mod notes;
 mod util;
 mod ws;
 
@@ -102,6 +103,12 @@ async fn main() {
         .route("/meetings/{slug}/record", get(egress::status))
         .route("/meetings/{slug}/record/start", post(egress::start))
         .route("/meetings/{slug}/record/stop", post(egress::stop))
+        .route("/meetings/{slug}/notes/start", post(notes::start))
+        .route("/meetings/{slug}/notes/stop", post(notes::stop))
+        .route("/notes", get(notes::list))
+        .route("/notes/{id}", get(notes::get).delete(notes::remove))
+        .route("/notes/{id}/audio/{part}/{seq}", axum::routing::put(notes::audio).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
+        .route("/notes/{id}/audio/{part}/done", post(notes::audio_done))
         .route("/meetings/{slug}/settings", post(routes::meeting_settings))
         .route("/meetings/{slug}/admit", post(routes::meeting_admit))
         .route("/meetings/{slug}/cohost", post(routes::meeting_cohost))
@@ -124,6 +131,7 @@ async fn main() {
     std::fs::create_dir_all(format!("{}/recordings", state.cfg.data_dir)).expect("data dir");
     tokio::spawn(recordings::cleanup_loop(state.clone()));
     tokio::spawn(egress::finalize_loop(state.clone()));
+    tokio::spawn(notes::worker_loop(state.clone()));
     tokio::spawn(maintenance::loop_forever(state.clone()));
     let web_dir = env("GERDHAM_WEB_DIR", "../web/dist");
     let index = format!("{web_dir}/index.html");

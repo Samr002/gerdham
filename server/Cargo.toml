@@ -1,12 +1,11 @@
 [package]
-license = "AGPL-3.0-only"
 name = "gerdham-server"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "fs", "io-util", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "fs", "io-util", "time", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -25,3 +24,4 @@ hmac = "0.12"
 base64 = "0.22"
 futures-util = "0.3"
 tokio-util = { version = "0.7", features = ["io"] }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }

@@ -8,6 +8,7 @@ export type Stroke = { id: string; u: number; color: string; width: number; pts:
 export type Note = { id: string; u: number; x: number; y: number; text: string };
 
 export type Annot = {
+  scribe: string | null;
   me: number; host: boolean; drawers: number[]; strokes: Stroke[]; notes: Note[];
   canDraw: boolean;
   send: (m: unknown) => void;
@@ -20,7 +21,7 @@ const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 export function useAnnotations(slug: string, enabled: boolean, rec?: string): Annot {
   const ws = useRef<WebSocket | null>(null);
   const [me, setMe] = useState(0); const [host, setHost] = useState(false);
-  const [drawers, setDrawers] = useState<number[]>([]);
+  const [drawers, setDrawers] = useState<number[]>([]); const [scribe, setScribe] = useState<string | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]); const [notes, setNotes] = useState<Note[]>([]);
 
   const apply = useCallback((m: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -48,9 +49,10 @@ export function useAnnotations(slug: string, enabled: boolean, rec?: string): An
       s.onmessage = (e) => {
         const m = JSON.parse(e.data);
         switch (m.t) {
-          case "snapshot": setMe(m.you); setHost(m.host); setDrawers(m.drawers); setStrokes(m.strokes); setNotes(m.notes); retry = 0; break;
+          case "snapshot": setScribe(m.scribe ?? null); setMe(m.you); setHost(m.host); setDrawers(m.drawers); setStrokes(m.strokes); setNotes(m.notes); retry = 0; break;
           case "stroke": case "note": case "note_del": case "clear": case "stroke_del": case "clear_user": apply(m); break;
           case "perm": setDrawers(m.drawers); break;
+          case "scribe": setScribe(m.id ?? null); break;
         }
       };
       s.onclose = () => { if (!closed && retry < 5) setTimeout(open, 1000 * ++retry); };
@@ -102,7 +104,7 @@ export function useAnnotations(slug: string, enabled: boolean, rec?: string): An
     };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, [enabled, canDrawNow, undo, redo]);
-  return { me, host, drawers, strokes, notes, canDraw: canDrawNow, send, apply, logMine, undo, redo, clearMine, canUndo: log.current.length > 0, canRedo: redoStack.current.length > 0 };
+  return { scribe, me, host, drawers, strokes, notes, canDraw: canDrawNow, send, apply, logMine, undo, redo, clearMine, canUndo: log.current.length > 0, canRedo: redoStack.current.length > 0 };
 }
 
 /** Who is drawing: a name tag at the start of every other person's stroke (about 1.5 s), plus the people who drew in the last minute (for the host). */

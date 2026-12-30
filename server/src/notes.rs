@@ -65,6 +65,31 @@ pub async fn start(State(s): State<Shared>, h: HeaderMap, Path(slug): Path<Strin
     Ok(Json(json!({"ok":true,"id":id})))
 }
 
+/// Used by server recording: join the notes already running in this meeting, or start new ones. Returns (note id, started_by_us).
+pub fn begin_for_recording(s: &Shared, slug: &str, user_id: i64, lang: &str) -> Option<(String, bool)> {
+    if !enabled() { return None; }
+    if let Some(id) = active_note(s, slug) { return Some((id, false)); }
+    if free_bytes(&s.cfg.data_dir).map(|f| f < 2 * 1073741824).unwrap_or(false) { return None; }
+    let id: String = random_token().chars().filter(|c| c.is_ascii_alphanumeric()).take(24).collect();
+    {
+        let c = s.db.lock().unwrap();
+        let title: String = c.query_row("SELECT title FROM meetings WHERE slug=?", params![slug], |r| r.get(0)).ok()?;
+        c.execute("INSERT INTO notes(id,slug,title,started_by,started_at,started_ms,lang) VALUES(?,?,?,?,?,?,?)", params![id, slug, title, user_id, now(), now_ms(), lang]).ok()?;
+    }
+    std::fs::create_dir_all(dir_of(s, &id)).ok()?;
+    crate::ws::set_scribe(s, slug, Some(id.clone()));
+    Some((id, true))
+}
+
+/// (status, started_ms, lang, segments) of a note, for building subtitles.
+pub fn for_subtitles(s: &Shared, id: &str) -> Option<(String, i64, String, Option<Value>)> {
+    let c = s.db.lock().unwrap();
+    c.query_row("SELECT status,started_ms,lang,segments FROM notes WHERE id=?", params![id], |r| {
+        let segs: Option<String> = r.get(3)?;
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, segs.and_then(|t| serde_json::from_str(&t).ok())))
+    }).ok()
+}
+
 /// POST /meetings/{slug}/notes/stop
 pub async fn stop(State(s): State<Shared>, h: HeaderMap, Path(slug): Path<String>) -> R {
     crate::routes::require_host(&s, &h, &slug)?;

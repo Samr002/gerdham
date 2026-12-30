@@ -138,7 +138,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
   const md = useMeetData(room, connected);
   const [info, setInfo] = useState<MeetingInfo | null>(null);
   const [secOpen, setSecOpen] = useState(false);
-  const [blur, setBlur] = useState(false); const [fxMsg, setFxMsg] = useState(""); const [noise, setNoise] = useState(true); const [aiNoise, setAiNoise] = useState(true);
+  const [blur, setBlur] = useState(false); const [fxMsg, setFxMsg] = useState(""); const [noise, setNoise] = useState(true); const [aiNoise, setAiNoise] = useState(false);
   const [pcDraft, setPcDraft] = useState(""); const [saved, setSaved] = useState(false);
   useEffect(() => { md.setChatOpen(side === "chat"); }, [side]); // eslint-disable-line react-hooks/exhaustive-deps
   const annRef = useRef(ann); annRef.current = ann;
@@ -372,7 +372,7 @@ export function MeetingRoom({ slug, title, onLeave, startMic = true, startCam = 
           <h2>{t("settings")}</h2>
           <p className="hint">{t("shortcuts")}</p>
           <label className="chk"><input type="checkbox" checked={blur} onChange={(e) => setBlur(e.target.checked)} />{t("blur")}</label>
-          <label className="chk"><input type="checkbox" checked={aiNoise} onChange={(e) => setAiNoise(e.target.checked)} />{t("aiNoise")}</label>
+          {/* AI noise removal switch hidden: it sent silence in real Chrome (see CLAUDE.md Round 9). Re-enable after the fix is verified. */}
           <label className="chk"><input type="checkbox" checked={noise} disabled={aiNoise} onChange={(e) => { setNoise(e.target.checked); setNoiseSuppression(room, e.target.checked); }} />{t("noiseSup")}</label>
           {fxMsg && <p className="hint">{fxMsg}</p>}
           <label>{t("microphone")}</label>

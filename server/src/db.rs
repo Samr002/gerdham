@@ -48,6 +48,10 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     // Server-side (Egress) recordings reuse the recordings table: kind='server', egress_id set while recording.
     let _ = c.execute("ALTER TABLE recordings ADD COLUMN egress_id TEXT", []);
     let _ = c.execute("ALTER TABLE recordings ADD COLUMN kind TEXT NOT NULL DEFAULT 'client'", []);
+    // Subtitles for server recordings: the meeting notes that ran during the recording (notes_auto = started by the recording itself), and when the video file begins.
+    let _ = c.execute("ALTER TABLE recordings ADD COLUMN notes_id TEXT", []);
+    let _ = c.execute("ALTER TABLE recordings ADD COLUMN notes_auto INTEGER NOT NULL DEFAULT 0", []);
+    let _ = c.execute("ALTER TABLE recordings ADD COLUMN rec_start_ms INTEGER", []);
     // Registered users who joined a meeting (they may see that meeting's recordings later).
     let _ = c.execute("CREATE TABLE IF NOT EXISTS meeting_participants(slug TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(slug,user_id))", []);
     let _ = c.execute("ALTER TABLE meetings ADD COLUMN locked INTEGER NOT NULL DEFAULT 0", []);

@@ -20,6 +20,7 @@ fn internal<E: std::fmt::Debug>(e: E) -> (StatusCode, Json<Value>) {
     err(StatusCode::INTERNAL_SERVER_ERROR, "internal")
 }
 
+#[derive(Clone)]
 pub struct User { pub id: i64, pub email: String, pub name: String, pub role: String }
 impl User {
     fn json(&self) -> Value { json!({"id":self.id,"email":self.email,"name":self.name,"role":self.role}) }
@@ -56,13 +57,16 @@ fn require_owner(c: &Connection, h: &HeaderMap) -> Result<User, (StatusCode, Jso
     Ok(u)
 }
 
+pub fn avatar_v(c: &Connection, id: i64) -> i64 { c.query_row("SELECT avatar_v FROM users WHERE id=?", params![id], |r| r.get(0)).unwrap_or(0) }
+fn user_json(c: &Connection, u: &User) -> Value { let mut j = u.json(); j["av"] = json!(avatar_v(c, u.id)); j }
+
 fn session_response(s: &Shared, c: &Connection, user: &User) -> Result<Response, (StatusCode, Json<Value>)> {
     let tok = random_token();
     c.execute("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
         params![sha(&tok), user.id, now() + SESSION_TTL]).map_err(internal)?;
     let secure = if s.cfg.secure_cookie { "; Secure" } else { "" };
     let cookie = format!("{SESSION_COOKIE}={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL}{secure}");
-    let mut resp = Json(json!({ "user": user.json() })).into_response();
+    let mut resp = Json(json!({ "user": user_json(c, user) })).into_response();
     resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
     Ok(resp)
 }
@@ -172,7 +176,7 @@ pub async fn telegram_login(State(s): State<Shared>, ConnectInfo(addr): ConnectI
 pub async fn me(State(s): State<Shared>, h: HeaderMap) -> R {
     let c = s.db.lock().unwrap();
     match user_from(&c, &h) {
-        Some(u) => Ok(Json(json!({ "user": u.json() }))),
+        Some(u) => Ok(Json(json!({ "user": user_json(&c, &u) }))),
         None => Err(err(StatusCode::UNAUTHORIZED, "unauthorized")),
     }
 }
@@ -576,12 +580,12 @@ pub async fn meeting_cohost(State(s): State<Shared>, h: HeaderMap, Path(slug): P
 
 // ---- LiveKit join token (HS256 JWT) ----
 pub fn b64(b: &[u8]) -> String { use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine}; URL_SAFE_NO_PAD.encode(b) }
-fn livekit_token(s: &Shared, room: &str, user: &User, host: bool) -> String {
+fn livekit_token(s: &Shared, room: &str, user: &User, host: bool, av: i64) -> String {
     use hmac::{Hmac, Mac};
     let n = now();
     let header = b64(br#"{"alg":"HS256","typ":"JWT"}"#);
     let claims = json!({
-        "iss": s.cfg.lk_key, "sub": format!("u{}", user.id), "name": user.name,
+        "iss": s.cfg.lk_key, "sub": format!("u{}", user.id), "name": user.name, "metadata": json!({"av": av}).to_string(),
         "nbf": n - 10, "exp": n + 6 * 3600,
         "video": { "roomJoin": true, "room": room, "canPublish": true, "canSubscribe": true,
                    "canPublishData": true, "roomAdmin": host }
@@ -621,7 +625,7 @@ pub async fn meeting_join(State(s): State<Shared>, h: HeaderMap, Path(slug): Pat
         }
     }
     let _ = c.execute("INSERT OR IGNORE INTO meeting_participants(slug,user_id) VALUES(?,?)", params![slug, u.id]);
-    Ok(Json(json!({ "token": livekit_token(&s, &slug, &u, moderator), "url": s.cfg.lk_public_url, "is_host": moderator, "ice_servers": turn_servers(&s, u.id) })))
+    Ok(Json(json!({ "token": livekit_token(&s, &slug, &u, moderator, avatar_v(&c, u.id)), "url": s.cfg.lk_public_url, "is_host": moderator, "ice_servers": turn_servers(&s, u.id) })))
 }
 
 /// Short-lived coturn REST credentials (use-auth-secret): username "<expiry>:<user id>", password = base64(HMAC-SHA1(secret, username)).
@@ -646,4 +650,70 @@ fn livekit_admin_token(s: &Shared, room: &str) -> String {
     let mut mac = Hmac::<sha2::Sha256>::new_from_slice(s.cfg.lk_secret.as_bytes()).unwrap();
     mac.update(signing.as_bytes());
     format!("{signing}.{}", b64(&mac.finalize().into_bytes()))
+}
+
+
+// ---- Profile: picture, name, email ----
+
+fn sniff_image(b: &[u8]) -> Option<&'static str> {
+    if b.len() > 12 && b[..3] == [0xFF, 0xD8, 0xFF] { Some("image/jpeg") }
+    else if b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" { Some("image/webp") }
+    else if b.len() > 12 && b[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] { Some("image/png") }
+    else { None }
+}
+
+pub async fn avatar_get(State(s): State<Shared>, h: HeaderMap, Path(id): Path<i64>) -> Result<Response, (StatusCode, Json<Value>)> {
+    let c = s.db.lock().unwrap();
+    user_from(&c, &h).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let b: Option<Vec<u8>> = c.query_row("SELECT avatar FROM users WHERE id=? AND active=1", params![id], |r| r.get(0)).optional().map_err(internal)?.flatten();
+    let b = b.filter(|b| !b.is_empty()).ok_or_else(|| err(StatusCode::NOT_FOUND, "not_found"))?;
+    let ct = sniff_image(&b).unwrap_or("image/jpeg");
+    Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")], b).into_response())
+}
+
+pub async fn avatar_put(State(s): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> R {
+    let c = s.db.lock().unwrap();
+    let u = user_from(&c, &h).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    if body.len() > 300 * 1024 || sniff_image(&body).is_none() { return Err(err(StatusCode::BAD_REQUEST, "invalid_input")); }
+    let v = now();
+    c.execute("UPDATE users SET avatar=?, avatar_v=? WHERE id=?", params![body.to_vec(), v, u.id]).map_err(internal)?;
+    Ok(Json(json!({ "av": v })))
+}
+
+pub async fn avatar_delete(State(s): State<Shared>, h: HeaderMap) -> R {
+    let c = s.db.lock().unwrap();
+    let u = user_from(&c, &h).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    c.execute("UPDATE users SET avatar=NULL, avatar_v=0 WHERE id=?", params![u.id]).map_err(internal)?;
+    Ok(Json(json!({ "av": 0 })))
+}
+
+#[derive(Deserialize)] pub struct ProfileIn { name: String }
+
+pub async fn profile_update(State(s): State<Shared>, h: HeaderMap, Json(b): Json<ProfileIn>) -> R {
+    let c = s.db.lock().unwrap();
+    let u = user_from(&c, &h).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))?;
+    let name = b.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 80 { return Err(err(StatusCode::BAD_REQUEST, "invalid_input")); }
+    c.execute("UPDATE users SET name=? WHERE id=?", params![name, u.id]).map_err(internal)?;
+    let nu = User { name, ..u };
+    Ok(Json(json!({ "user": user_json(&c, &nu) })))
+}
+
+#[derive(Deserialize)] pub struct ChangeEmailIn { password: String, email: String }
+
+pub async fn change_email(State(s): State<Shared>, ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>, h: HeaderMap, Json(b): Json<ChangeEmailIn>) -> R {
+    let u = { let c = s.db.lock().unwrap(); user_from(&c, &h).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unauthorized"))? };
+    if !hit(&s, format!("chem:{}", u.id), 600, 5) || !hit(&s, format!("chem-ip:{}", client_ip(&s, &h, addr)), 600, 20) {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"));
+    }
+    let email = b.email.trim().to_lowercase();
+    if !valid_email(&email) { return Err(err(StatusCode::BAD_REQUEST, "invalid_input")); }
+    let c = s.db.lock().unwrap();
+    let cur: String = c.query_row("SELECT pass_hash FROM users WHERE id=?", params![u.id], |r| r.get(0)).map_err(internal)?;
+    if !verify_password(&b.password, &cur) { return Err(err(StatusCode::UNAUTHORIZED, "invalid_credentials")); }
+    let taken: i64 = c.query_row("SELECT COUNT(*) FROM users WHERE email=? AND id<>?", params![email, u.id], |r| r.get(0)).map_err(internal)?;
+    if taken > 0 { return Err(err(StatusCode::CONFLICT, "email_taken")); }
+    c.execute("UPDATE users SET email=? WHERE id=?", params![email, u.id]).map_err(internal)?;
+    let nu = User { email, ..u };
+    Ok(Json(json!({ "user": user_json(&c, &nu) })))
 }

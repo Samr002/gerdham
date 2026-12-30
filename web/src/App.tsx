@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError, type User } from "./api";
 import { useI18n } from "./i18n";
@@ -9,6 +9,8 @@ const TgApp = lazy(() => import("./tgapp").then((m) => ({ default: m.TgApp })));
 const EgressPage = lazy(() => import("./egress").then((m) => ({ default: m.EgressPage })));
 import { Lobby } from "./lobby";
 import { I } from "./icons";
+import { Av, squareAvatar } from "./avatar";
+import { Landing, DownloadCards, GITHUB } from "./landing";
 
 type Auth = { user: User | null; setUser: (u: User | null) => void };
 const AuthCtx = createContext<Auth>(null!);
@@ -23,7 +25,8 @@ function Shell({ children }: { children: ReactNode }) {
       <header className="top">
         <Link to="/" className="brand"><img src="/gerdham-icon.svg" alt="" /><span>{t("appName")}</span></Link>
         <span className="sp" />
-        {user && <Link to="/account" className="userchip"><span className="ava">{user.name.slice(0, 1).toUpperCase()}</span>{user.name}</Link>}
+        {!user && <nav className="pubnav"><a href="/#features">{t("navFeatures")}</a><a href="/#download">{t("navDownload")}</a><a href={GITHUB} target="_blank" rel="noreferrer">GitHub</a></nav>}
+        {user && <Link to="/account" className="userchip"><span className="ava">{user.av ? <img src={`/api/avatars/${user.id}?v=${user.av}`} alt="" /> : user.name.slice(0, 1).toUpperCase()}</span>{user.name}</Link>}
         {user?.role === "owner" && <Link to="/admin">{t("admin")}</Link>}
         <button className="lang" onClick={() => setLang(lang === "en" ? "fa" : "en")}>{lang === "en" ? "فارسی" : "English"}</button>
         {user && <button className="sm" onClick={async () => { await api.logout(); setUser(null); }}>{t("logout")}</button>}
@@ -64,30 +67,71 @@ export function useSubmit(fn: () => Promise<void>) {
 }
 
 function Account() {
-  const { t } = useI18n(); const { user } = useAuth();
-  const [cur, setCur] = useState(""); const [nw, setNw] = useState(""); const [ok, setOk] = useState(false);
-  const { busy, error, submit } = useSubmit(async () => { setOk(false); await api.changePassword(cur, nw); setCur(""); setNw(""); setOk(true); });
+  const { t } = useI18n(); const { user, setUser } = useAuth();
+  const [name, setName] = useState(user?.name ?? ""); const [nameOk, setNameOk] = useState(false);
+  const [email, setEmail] = useState(user?.email ?? ""); const [emPw, setEmPw] = useState(""); const [emOk, setEmOk] = useState(false);
+  const [cur, setCur] = useState(""); const [nw, setNw] = useState(""); const [pwOk, setPwOk] = useState(false);
+  const [avErr, setAvErr] = useState(""); const [avBusy, setAvBusy] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const nameS = useSubmit(async () => { setNameOk(false); const r = await api.updateProfile(name); setUser(r.user); setNameOk(true); });
+  const emailS = useSubmit(async () => { setEmOk(false); const r = await api.changeEmail(emPw, email); setUser(r.user); setEmPw(""); setEmOk(true); });
+  const pwS = useSubmit(async () => { setPwOk(false); await api.changePassword(cur, nw); setCur(""); setNw(""); setPwOk(true); });
   if (!user) return <Navigate to="/login" replace />;
+  const pick = async (f?: File) => {
+    if (!f) return; setAvErr(""); setAvBusy(true);
+    try {
+      if (!f.type.startsWith("image/")) throw new Error("type");
+      const r = await api.setAvatar(await squareAvatar(f)); setUser({ ...user, av: r.av });
+    } catch { setAvErr(t("avatarFail")); } finally { setAvBusy(false); if (file.current) file.current.value = ""; }
+  };
+  const remove = async () => { setAvBusy(true); try { await api.removeAvatar(); setUser({ ...user, av: 0 }); } catch { setAvErr(t("avatarFail")); } finally { setAvBusy(false); } };
   return (
-    <form className="card auth" onSubmit={submit}>
-      <h1>{t("changePw")}</h1>
-      <p>{user.email}</p>
-      <Field label={t("currentPw")} type="password" value={cur} onChange={setCur} autoComplete="current-password" />
-      <Field label={t("newPw")} type="password" value={nw} onChange={setNw} autoComplete="new-password" />
-      {error && <div className="err">{error}</div>}
-      {ok && <div>{t("pwChanged")}</div>}
-      <button className="primary" disabled={busy}>{t("changePw")}</button>
-    </form>
+    <main className="account">
+      <div className="card">
+        <div className="acc-head">
+          <div className="acc-ava">{user.av ? <img src={`/api/avatars/${user.id}?v=${user.av}`} alt="" /> : user.name.slice(0, 1).toUpperCase()}</div>
+          <div className="who"><b dir="auto">{user.name}</b><span dir="ltr">{user.email}</span>
+            <div className="acc-actions">
+              <button type="button" className="primary" disabled={avBusy} onClick={() => file.current?.click()}>{user.av ? t("avatarChange") : t("avatarUpload")}</button>
+              {user.av ? <button type="button" disabled={avBusy} onClick={remove}>{t("avatarRemove")}</button> : null}
+            </div>
+          </div>
+        </div>
+        <input ref={file} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+        <p className="sub" style={{ marginTop: 10 }}>{t("avatarHint")}</p>
+        {avErr && <div className="err">{avErr}</div>}
+      </div>
+      <form className="card" onSubmit={nameS.submit}>
+        <h2>{t("displayName")}</h2><p className="sub">{t("displayNameSub")}</p>
+        <Field label={t("nameField")} value={name} onChange={(v) => { setName(v); setNameOk(false); }} autoComplete="name" />
+        {nameS.error && <div className="err">{nameS.error}</div>}{nameOk && <div className="okmsg">{t("saved")}</div>}
+        <button className="primary" disabled={nameS.busy || !name.trim() || name.trim() === user.name}>{t("save")}</button>
+      </form>
+      <form className="card" onSubmit={emailS.submit}>
+        <h2>{t("changeEmail")}</h2><p className="sub">{t("changeEmailSub")}</p>
+        <Field label={t("email")} type="email" value={email} onChange={(v) => { setEmail(v); setEmOk(false); }} autoComplete="email" />
+        <Field label={t("currentPw")} type="password" value={emPw} onChange={setEmPw} autoComplete="current-password" />
+        {emailS.error && <div className="err">{emailS.error}</div>}{emOk && <div className="okmsg">{t("emailChanged")}</div>}
+        <button className="primary" disabled={emailS.busy || email.trim().toLowerCase() === user.email}>{t("changeEmail")}</button>
+      </form>
+      <form className="card" onSubmit={pwS.submit}>
+        <h2>{t("changePw")}</h2><p className="sub">{t("changePwSub")}</p>
+        <Field label={t("currentPw")} type="password" value={cur} onChange={setCur} autoComplete="current-password" />
+        <Field label={t("newPw")} type="password" value={nw} onChange={setNw} autoComplete="new-password" />
+        {pwS.error && <div className="err">{pwS.error}</div>}{pwOk && <div className="okmsg">{t("pwChanged")}</div>}
+        <button className="primary" disabled={pwS.busy}>{t("changePw")}</button>
+      </form>
+    </main>
   );
 }
 
-function Login() {
+function Login({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n(); const { setUser } = useAuth(); const nav = useNavigate();
   const [sp] = useSearchParams(); const next = sp.get("next");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const { busy, error, submit } = useSubmit(async () => { setUser((await api.login(email, password)).user); nav(next && next.startsWith("/m/") ? next : "/"); });
   return (
-    <form className="card auth" onSubmit={submit}>
+    <form className={`card auth${embedded ? " embedded" : ""}`} onSubmit={submit} id="top">
       <img src="/gerdham-icon.svg" alt="" />
       <h1>{t("loginTitle")}</h1>
       <p className="sub2">{t("loginSub")}</p>
@@ -154,7 +198,7 @@ function AppDownload() {
   const { t } = useI18n(); const [d, setD] = useState<DlInfo | null>(null);
   const desk = (window as unknown as { gerdhamDesktop?: { version?: string } }).gerdhamDesktop;
   useEffect(() => { fetch("/download/version.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => j?.file && setD(j)).catch(() => {}); }, []);
-  if (!d || (desk && desk.version === d.version)) return null;
+  if (!desk || !d || desk.version === d.version) return null;
   const droid = /Android/i.test(navigator.userAgent) && d.android;
   if (droid) return (
     <div className="card dlcard">
@@ -172,7 +216,7 @@ function AppDownload() {
       <div className="dlbtns">
         <a className="btn big" href={`/download/${d.file}`} download>{t("dlDirect")} · {Math.round(d.size / 1048576)} {t("sizeMb")}</a>
         {!desk && <a className="btn big alt" href={`https://github.com/Samr002/gerdham/releases/download/v${d.version}/${d.file}`} target="_blank" rel="noreferrer">{t("dlGithub")}</a>}
-        {!desk && d.android && <a className="btn big alt" href={`/download/${d.android.file}`} download>Android APK · {(d.android.size / 1048576).toFixed(1)} {t("sizeMb")}</a>}
+        {!desk && d.android && <a className="btn big alt" href={`/download/${d.android.file}`} download>Android APK · {d.android.size < 1048576 ? `${Math.round(d.android.size / 1024)} KB` : `${(d.android.size / 1048576).toFixed(1)} ${t("sizeMb")}`}</a>}
       </div>
     </div>
   );
@@ -190,12 +234,22 @@ function Home() {
   const [title, setTitle] = useState(""); const [when, setWhen] = useState(""); const [code, setCode] = useState(""); const [codeErr, setCodeErr] = useState(false);
   const { rows } = useList(() => api.meetings().then((r) => r.meetings));
   const [copied, setCopied] = useState("");
+  const upcoming = rows.filter((m) => !m.ended && m.scheduled_at && m.scheduled_at * 1000 > Date.now());
   const { busy, error, submit } = useSubmit(async () => { const r = await api.createMeeting(title, when ? Math.floor(new Date(when).getTime() / 1000) : null); setTitle(""); setWhen(""); nav(`/m/${r.slug}`); });
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Landing login={<Login embedded />} />;
   const join = (e: FormEvent) => { e.preventDefault(); const slug = parseMeetingRef(code); if (!slug) { setCodeErr(true); return; } nav(`/m/${slug}`); };
   return (
     <main>
-      <div className="hello"><h1>{t("welcome")}, {user.name}</h1><p>{t("helloSub")}</p></div>
+      <div className="dash-head">
+        <Av id={user.id} name={user.name} v={user.av} className="dh-ava" />
+        <div className="dh-txt"><h1 dir="auto">{t("welcome")}, {user.name}</h1><p>{t("helloSub")}</p></div>
+        <div className="dh-stats">
+          <div><b>{upcoming.length}</b><span>{t("upcoming")}</span></div>
+          <div><b>{rows.filter((m) => !m.ended).length}</b><span>{t("activeNow")}</span></div>
+          <div><b>{rows.length}</b><span>{t("allMeetings")}</span></div>
+        </div>
+        <Link to="/account" className="btn ghost dh-edit">{t("editProfile")}</Link>
+      </div>
       <div className="actions">
         <div className="card action">
           <div className="aic">{I.plus}</div><h2>{t("newMeeting")}</h2><p>{t("newMeetingSub")}</p>
@@ -217,7 +271,6 @@ function Home() {
       </div>
       <RecordingsHome />
       <NotesHome />
-      <AppDownload />
       <div className="sec"><h2>{t("yourMeetings")}</h2><span className="count">{rows.length}</span></div>
       {rows.length === 0 ? <div className="empty">{t("noMeetingsYet")}</div> : (
         <div className="mlist">{rows.map((m) => (
@@ -230,6 +283,9 @@ function Home() {
             </div>
           </div>))}
         </div>)}
+      <div className="sec" id="download"><h2>{t("getGerdham")}</h2><a className="ghlink" href={GITHUB} target="_blank" rel="noreferrer">GitHub ↗</a></div>
+      <AppDownload />
+      <DownloadCards compact />
     </main>
   );
 }
@@ -245,7 +301,7 @@ function Meeting() {
   if (state === "loading") return null;
   if (state === "missing" || !m) return <main><div className="card"><div className="msg err">{t("notFound")}</div></div></main>;
   if (joined) return <Suspense fallback={<div className="card"><p className="hint">…</p></div>}><MeetingRoom slug={slug} title={m.title} startMic={joined.mic} startCam={joined.cam} passcode={joined.pc} canEnd={m.is_main_host} onLeave={() => { setJoined(null); load(); }} /></Suspense>;
-  return <Lobby slug={slug} title={m.title} host={m.host} userName={user.name} isHost={m.is_host} ended={m.ended}
+  return <Lobby slug={slug} title={m.title} host={m.host} userName={user.name} userId={user.id} userAv={user.av} isHost={m.is_host} ended={m.ended}
     hasPasscode={m.has_passcode} scheduledAt={m.scheduled_at} onJoin={(mic, cam, pc) => setJoined({ mic, cam, pc })} onEnd={async () => { await api.endMeeting(slug); load(); }} onHome={() => nav("/")} />;
 }
 

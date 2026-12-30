@@ -5,6 +5,7 @@ import { Whiteboard } from "./whiteboard";
 import { applyBlur, setNoiseSuppression } from "./blur";
 import { applyDenoise } from "./denoise";
 import { useI18n } from "./i18n";
+import { PAv } from "./avatar";
 import { ScreenTile, useAnnotations } from "./annot";
 import { RecButton } from "./rec";
 import { DrawingsBoard } from "./board";
@@ -44,7 +45,7 @@ function Tile({ p, speaking, hand, pinned, onPin }: { p: Participant; speaking: 
   const q = String(p.connectionQuality); const bars = q === "excellent" ? 3 : q === "good" ? 2 : q === "poor" ? 1 : q === "lost" ? 0 : -1;
   return (
     <div className={`tile${speaking ? " speaking" : ""}`} onDoubleClick={onPin}>
-      {showVideo ? <VideoEl pub={cam!} muted={p.isLocal} /> : <div className="avatar">{(p.name || p.identity).slice(0, 1).toUpperCase()}</div>}
+      {showVideo ? <VideoEl pub={cam!} muted={p.isLocal} /> : <PAv p={p} />}
       {!p.isLocal && mic?.track && <AudioEl pub={mic} />}
       {hand && <div className="handbadge">✋</div>}
       {bars >= 0 && <div className={`qual q${bars}`} title={q}><i /><i /><i /></div>}

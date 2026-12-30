@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Track, type Participant } from "livekit-client";
 import { api } from "./api";
+import { Av, PAv } from "./avatar";
 import { useI18n } from "./i18n";
 import type { ChatMsg } from "./meetdata";
 import type { MeetingInfo } from "./api";
@@ -17,7 +18,7 @@ export function ChatPanel({ chat, onSend, onClose, open = true }: { chat: ChatMs
         {chat.length === 0 && <p className="hint" style={{ textAlign: "center", marginTop: 24 }}>{t("chatEmpty")}</p>}
         {chat.map((m) => (
           <div key={m.id} className={`msgb${m.mine ? " mine" : ""}`}>
-            <div className="who">{m.mine ? t("you") : m.name} <span>{new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
+            <div className="who">{m.uid ? <Av id={m.uid} name={m.name} v={m.av} className="cava" /> : null}{m.mine ? t("you") : m.name} <span>{new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
             <div className="txt" dir="auto">{m.text}</div>
           </div>))}
         <div ref={end} />
@@ -54,7 +55,7 @@ export function PeoplePanel({ people, hands, isHost, slug, drawers, canGrant, in
           const uid = Number(p.identity.replace(/^u/, "")); const mic = live(p);
           return (
             <div key={p.identity} className="prow">
-              <div className="pa">{(p.name || p.identity).slice(0, 1).toUpperCase()}</div>
+              <PAv p={p} className="pa" />
               <div className="grow"><div className="pn" dir="auto">{p.name || p.identity}{p.isLocal ? ` (${t("you")})` : ""}</div>
                 <div className="ps">{hands.has(p.identity) ? "✋ " : ""}{info?.cohosts?.includes(uid) ? `⭐ ${t("cohost")} ` : ""}{mic ? "" : "🔇"}{drawers.includes(uid) ? " ✏" : ""}</div></div>
               <button className={`sm${pinned === p.identity ? " on" : ""}`} title={t("pin")} onClick={() => onPin(pinned === p.identity ? null : p.identity)}>📌</button>

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { I } from "./icons";
+import { Av } from "./avatar";
 import { api, ApiError } from "./api";
 
 /** Windows browser (not the desktop app): offer to open this meeting in the installed Gerdham app (gerdham://m/<slug>). */
 const inBrowserOnWindows = () => !(window as unknown as { gerdhamDesktop?: unknown }).gerdhamDesktop && /Windows/i.test(navigator.userAgent);
 
 /** Pre-join screen: camera preview, mic level, toggles. Camera and mic are released before the call starts. */
-export function Lobby({ slug, title, host, userName, isHost, ended, hasPasscode, scheduledAt, onJoin, onEnd, onHome }: {
-  slug: string; title: string; host: string; userName: string; isHost: boolean; ended: boolean; hasPasscode: boolean; scheduledAt: number | null;
+export function Lobby({ slug, title, host, userName, userId = 0, userAv = 0, isHost, ended, hasPasscode, scheduledAt, onJoin, onEnd, onHome }: {
+  slug: string; title: string; host: string; userName: string; userId?: number; userAv?: number; isHost: boolean; ended: boolean; hasPasscode: boolean; scheduledAt: number | null;
   onJoin: (mic: boolean, cam: boolean, passcode: string) => void; onEnd: () => void; onHome: () => void;
 }) {
   const { t, err } = useI18n();
@@ -61,7 +62,7 @@ export function Lobby({ slug, title, host, userName, isHost, ended, hasPasscode,
       <div className="lobby">
         <div className="pv">
           {showVideo ? <video ref={video} autoPlay playsInline muted /> : (
-            <div className="off"><div><div className="avatar" style={{ width: 84, height: 84 }}>{userName.slice(0, 1).toUpperCase()}</div>{camErr ? t("previewNoCam") : t("previewCamOff")}</div></div>
+            <div className="off"><div><Av id={userId} name={userName} v={userAv} style={{ width: 84, height: 84 }} />{camErr ? t("previewNoCam") : t("previewCamOff")}</div></div>
           )}
           <div className="meter" aria-hidden="true">{[0.15, 0.3, 0.45, 0.6, 0.8].map((th, i) => <i key={i} className={level > th ? "on" : ""} style={{ height: `${40 + i * 15}%` }} />)}</div>
           <div className="pvbar">

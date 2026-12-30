@@ -80,7 +80,7 @@ export class RoomRecorder {
     const people = tiles.filter((t) => !t.classList.contains("screen"));
     const drawTile = (t: HTMLElement, x: number, y: number, w: number, h: number) => {
       const v = t.querySelector("video");
-      if (v && v.videoWidth > 0) cover(g, v, x, y, w, h); else avatar(g, t.querySelector(".avatar")?.textContent ?? "?", x, y, w, h);
+      if (v && v.videoWidth > 0) cover(g, v, x, y, w, h); else avatar(g, (t.querySelector(".avatar") as HTMLElement | null)?.dataset.ch ?? "?", x, y, w, h);
       label(g, (t.querySelector(".label")?.textContent ?? "").replace(/ 🔇/, ""), x, y, h);
     };
     if (screen) {

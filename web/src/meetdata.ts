@@ -1,9 +1,10 @@
+import { avOf, uidOf } from "./avatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RoomEvent, type Room, type RemoteParticipant } from "livekit-client";
 
 // In-meeting chat, raised hands and reactions travel over LiveKit data messages: no server code, nothing stored.
 // (A person who joins later does not see earlier chat messages.)
-export type ChatMsg = { id: string; from: string; name: string; text: string; ts: number; mine: boolean };
+export type ChatMsg = { id: string; from: string; name: string; text: string; ts: number; mine: boolean; uid?: number; av?: number };
 export type WbStroke = { id: string; c: string; w: number; p: [number, number][] };
 export type Reaction = { id: string; emoji: string; name: string; x: number };
 
@@ -34,7 +35,7 @@ export function useMeetData(room: Room, enabled: boolean) {
       if (!p) return;
       let m: any; try { m = JSON.parse(dec.decode(payload)); } catch { return; } // eslint-disable-line @typescript-eslint/no-explicit-any
       if (topic === "chat" && typeof m.text === "string") {
-        setChat((c) => [...c.slice(-199), { id: String(m.id ?? rid()), from: p.identity, name: p.name || p.identity, text: m.text.slice(0, 2000), ts: Date.now(), mine: false }]);
+        setChat((c) => [...c.slice(-199), { id: String(m.id ?? rid()), from: p.identity, name: p.name || p.identity, text: m.text.slice(0, 2000), ts: Date.now(), mine: false, uid: uidOf(p.identity), av: avOf(p) }]);
         if (!chatOpen.current) setUnread((n) => n + 1);
       } else if (topic === "hand") {
         setHands((h) => { const n = new Set(h); if (m.up) n.add(p.identity); else n.delete(p.identity); return n; });
@@ -61,7 +62,7 @@ export function useMeetData(room: Room, enabled: boolean) {
   const pub = (topic: string, obj: unknown) => room.localParticipant.publishData(enc.encode(JSON.stringify(obj)), { reliable: true, topic }).catch(() => {});
   const sendChat = (text: string) => {
     const t = text.trim(); if (!t) return; const id = rid();
-    setChat((c) => [...c.slice(-199), { id, from: room.localParticipant.identity, name: room.localParticipant.name || "me", text: t, ts: Date.now(), mine: true }]);
+    setChat((c) => [...c.slice(-199), { id, from: room.localParticipant.identity, name: room.localParticipant.name || "me", text: t, ts: Date.now(), mine: true, uid: uidOf(room.localParticipant.identity), av: avOf(room.localParticipant) }]);
     pub("chat", { id, text: t });
   };
   const toggleHand = () => {

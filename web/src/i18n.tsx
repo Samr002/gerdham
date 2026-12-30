@@ -22,6 +22,11 @@ const en = {
   tgOpenBrowser: "Open in browser", tgPasswordNote: "You can always sign in on the website with your email and password, even without Telegram.", tgSetPw: "Change password on the website",
   tgNoRequests: "No requests.", tgNoMeetings: "No meetings yet.", tgPendingBadge: "pending",
   appName: "Gerdham",
+  getGerdham: "Get Gerdham", upcoming: "Upcoming", activeNow: "Open now", allMeetings: "Meetings", editProfile: "Edit profile", navFeatures: "Features", navDownload: "Download",
+  avatarUpload: "Upload a picture", avatarChange: "Change picture", avatarRemove: "Remove", avatarHint: "Any photo works: it is cropped to a square and stored only on this server.", avatarFail: "Could not use that picture. Try another image.",
+  displayName: "Display name", displayNameSub: "Shown to others in meetings.", nameField: "Name",
+  changeEmail: "Change email", changeEmailSub: "You sign in with this address. Enter your password to confirm.", emailChanged: "Email changed.", changePwSub: "Other devices are signed out.",
+
   moveBar: "Drag to move the toolbar",
   revokeDraw: "Stop this person drawing",
   openInApp: "Open in the Gerdham app", openInAppHint: "Installed already? This opens the meeting in the app. Otherwise just join here in the browser.", micFail: "Microphone could not start", micFailHint: "Allow the microphone for this site in your browser settings, close other apps that use it, then try again.",
@@ -89,6 +94,11 @@ const fa: typeof en = {
   tgNoRequests: "درخواستی نیست.", tgNoMeetings: "هنوز جلسه‌ای نیست.", tgPendingBadge: "در انتظار",
 
   appName: "گردهم",
+  getGerdham: "دریافت گردهم", upcoming: "برنامه‌ریزی‌شده", activeNow: "باز", allMeetings: "جلسه‌ها", editProfile: "ویرایش پروفایل", navFeatures: "ویژگی‌ها", navDownload: "دانلود",
+  avatarUpload: "بارگذاری عکس", avatarChange: "تغییر عکس", avatarRemove: "حذف", avatarHint: "هر عکسی مناسب است: به‌صورت مربع بریده می‌شود و فقط روی همین سرور می‌ماند.", avatarFail: "این عکس قابل استفاده نبود. عکس دیگری امتحان کنید.",
+  displayName: "نام نمایشی", displayNameSub: "در جلسه‌ها به بقیه نشان داده می‌شود.", nameField: "نام",
+  changeEmail: "تغییر ایمیل", changeEmailSub: "با همین ایمیل وارد می‌شوید. برای تأیید رمز فعلی را بزنید.", emailChanged: "ایمیل تغییر کرد.", changePwSub: "دستگاه‌های دیگر خارج می‌شوند.",
+
   moveBar: "برای جابه‌جایی بکشید",
   revokeDraw: "بستن دسترسی خط‌کشی این نفر",
   openInApp: "باز کردن در برنامهٔ گردهم", openInAppHint: "برنامه را نصب دارید؟ جلسه در برنامه باز می‌شود. وگرنه همین‌جا در مرورگر وارد شوید.", micFail: "میکروفون روشن نشد", micFailHint: "اجازهٔ میکروفون را برای این سایت در تنظیمات مرورگر بدهید، برنامه‌های دیگری که از آن استفاده می‌کنند را ببندید و دوباره امتحان کنید.",

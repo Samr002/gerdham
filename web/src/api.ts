@@ -1,4 +1,4 @@
-export type User = { id: number; email: string; name: string; role: "owner" | "member" };
+export type User = { id: number; email: string; name: string; role: "owner" | "member"; av?: number };
 
 export type MeetingInfo = {
   slug: string; title: string; host: string; ended: boolean; is_host: boolean; is_main_host: boolean; scheduled_at: number | null;
@@ -25,6 +25,13 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   me: () => call<{ user: User }>("GET", "/auth/me"),
   login: (email: string, password: string) => call<{ user: User }>("POST", "/auth/login", { email, password }),
+  changeEmail: (password: string, email: string) => call<{ user: User }>("POST", "/auth/change-email", { password, email }),
+  updateProfile: (name: string) => call<{ user: User }>("POST", "/auth/profile", { name }),
+  setAvatar: async (blob: Blob) => {
+    const r = await fetch("/api/auth/avatar", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": blob.type }, body: blob });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new ApiError(r.status, d.error ?? "error"); return d as { av: number };
+  },
+  removeAvatar: () => call<{ av: number }>("DELETE", "/auth/avatar"),
   changePassword: (current: string, next: string) => call<{ ok: true }>("POST", "/auth/change-password", { current, new: next }),
   telegramLogin: (init_data: string) => call<{ user: User }>("POST", "/auth/telegram", { init_data }),
   logout: () => call<{ ok: true }>("POST", "/auth/logout"),

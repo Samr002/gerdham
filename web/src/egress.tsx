@@ -1,3 +1,4 @@
+import { PAv } from "./avatar";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Room, RoomEvent, Track, type Participant, type RemoteTrack, type TrackPublication } from "livekit-client";
@@ -18,7 +19,7 @@ function Tile({ p }: { p: Participant }) {
   const mic = p.getTrackPublication(Track.Source.Microphone);
   return (
     <div className="tile">
-      {cam?.track && !cam.isMuted ? <Vid pub={cam} /> : <div className="avatar">{(p.name || p.identity).slice(0, 1).toUpperCase()}</div>}
+      {cam?.track && !cam.isMuted ? <Vid pub={cam} /> : <PAv p={p} />}
       <div className="label">{p.name || p.identity}{mic?.isMuted !== false ? " 🔇" : ""}</div>
     </div>
   );

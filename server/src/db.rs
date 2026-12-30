@@ -36,6 +36,9 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     // Web-side decisions on Telegram requests: the bot delivers the outcome (and the one-time link) to the applicant later.
     let _ = c.execute("ALTER TABLE signup_requests ADD COLUMN outcome_pending INTEGER NOT NULL DEFAULT 0", []);
     let _ = c.execute("ALTER TABLE signup_requests ADD COLUMN delivery_link TEXT", []);
+    // Profile picture (resized to 256x256 by the browser) and its version (0 = none); the name in the URL cache key.
+    let _ = c.execute("ALTER TABLE users ADD COLUMN avatar BLOB", []);
+    let _ = c.execute("ALTER TABLE users ADD COLUMN avatar_v INTEGER NOT NULL DEFAULT 0", []);
     // Telegram identity linked to an account (Mini App sign-in). Accounts always keep email + password too.
     let _ = c.execute("CREATE TABLE IF NOT EXISTS meeting_bans(slug TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(slug,user_id))", []);
     let _ = c.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER", []);
